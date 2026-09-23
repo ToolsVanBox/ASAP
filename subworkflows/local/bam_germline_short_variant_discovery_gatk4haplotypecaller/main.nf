@@ -30,10 +30,10 @@ workflow BAM_GERMLINE_SHORT_VARIANT_DISCOVERY_GATK4HAPLOTYPECALLER {
     fai = ch_fai.map{ meta, fai -> [ fai ] }
     dict = ch_dict.map{ meta, dict -> [ dict ] }
     
-    dbsnp = []
-    dbsnp_tbi = []
+    def dbsnp = []
+    def dbsnp_tbi = []
 
-    for ( dbsnp_file in params.genomes[params.genome].dbsnp ) {
+    params.genomes[params.genome].dbsnp.each { dbsnp_file ->
       def dbsnp_tbi_file = dbsnp_file+".tbi"
       def file_exists = file(dbsnp_file).exists()
       def tbi_exists = file(dbsnp_tbi_file).exists()
@@ -55,7 +55,7 @@ workflow BAM_GERMLINE_SHORT_VARIANT_DISCOVERY_GATK4HAPLOTYPECALLER {
       .join( ch_bam_interval )
       .groupTuple( by: 5 )
       .map{ meta, gvcf, tbi, bam, bai, intervals, x ->
-        m = meta[0].id =~ /.(\d+)$/
+        def m = meta[0].id =~ /.(\d+)$/
         def interval_id = m[0][1]
         [ [id: "${meta[0].run_id}.${interval_id}", run_id: meta[0].run_id ], gvcf, tbi, intervals, [], [] ]
       }

@@ -24,10 +24,10 @@ workflow BAM_BASE_RECALIBRATION_GATK4 {
     fai = ch_fai.map{ meta, fai -> [ fai ] }
     dict = ch_dict.map{ meta, dict -> [ dict ] }
 
-    known_sites = []
-    known_sites_tbi = []
-    
-    for ( known_site_file in params.genomes[params.genome].known_sites_bsqr ) {
+    def known_sites = []
+    def known_sites_tbi = []
+
+    params.genomes[params.genome].known_sites_bsqr.each { known_site_file ->
       def known_site_tbi_file = known_site_file+".tbi"
       def file_exists = file(known_site_file).exists()
       def tbi_exists = file(known_site_tbi_file).exists()

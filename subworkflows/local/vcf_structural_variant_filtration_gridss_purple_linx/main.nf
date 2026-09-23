@@ -83,13 +83,13 @@ workflow VCF_STRUCTURAL_VARIANT_FILTRATION_GRIDSS_PURPLE_LINX {
 
       amber_dir = HMFTOOLS_AMBER_GERMLINE.out.amber_baf_tsv_gz
         .map{ meta, amber_file ->
-          amber_dir = amber_file.getParent()
+          def amber_dir = amber_file.getParent()
           [ amber_dir ]
         }
       
       cobalt_dir = HMFTOOLS_COBALT_GERMLINE.out.cobalt_gc_median_tsv
         .map{ meta, cobalt_file ->
-          cobalt_dir = cobalt_file.getParent()
+          def cobalt_dir = cobalt_file.getParent()
           [ cobalt_dir ]
         }
       
@@ -144,14 +144,14 @@ workflow VCF_STRUCTURAL_VARIANT_FILTRATION_GRIDSS_PURPLE_LINX {
 
       amber_dir = HMFTOOLS_AMBER_SOMATIC.out.amber_baf_tsv_gz
         .map{ meta, amber_file ->
-          amber_dir = amber_file.getParent()
-          [ meta, amber_dir ]
+          def amber_dir_somatic = amber_file.getParent()
+          [ meta, amber_dir_somatic ]
         }
               
       cobalt_dir = HMFTOOLS_COBALT_SOMATIC.out.cobalt_ratio_tsv_gz
         .map{ meta, cobalt_file ->
-          cobalt_dir = cobalt_file.getParent()
-          [ meta, cobalt_dir ]
+          def cobalt_dir_somatic = cobalt_file.getParent()
+          [ meta, cobalt_dir_somatic ]
         }
       
       ch_gripss_vcf = HMFTOOLS_GRIPSS_SOMATIC.out.gripss_vcf
@@ -171,7 +171,7 @@ workflow VCF_STRUCTURAL_VARIANT_FILTRATION_GRIDSS_PURPLE_LINX {
       ch_linx = HMFTOOLS_PURPLE_SOMATIC.out.purple_sv_vcf
         .join( HMFTOOLS_PURPLE_SOMATIC.out.purple_sv_vcf_tbi )
         .map{ meta, purple_vcf, purple_vcf_tbi ->
-          purple_dir = purple_vcf.getParent()
+          def purple_dir = purple_vcf.getParent()
           [ meta, purple_vcf, purple_vcf_tbi, purple_dir ]
         }
 
@@ -180,7 +180,7 @@ workflow VCF_STRUCTURAL_VARIANT_FILTRATION_GRIDSS_PURPLE_LINX {
 
       linx = HMFTOOLS_LINX_SOMATIC.out.linx_vis_copy_number_tsv
         .map{ meta, linx_file -> 
-          linx_dir = linx_file.getParent()
+          def linx_dir = linx_file.getParent()
           [ meta, linx_dir ]
         }
 
@@ -212,14 +212,14 @@ workflow VCF_STRUCTURAL_VARIANT_FILTRATION_GRIDSS_PURPLE_LINX {
 
       amber_dir = HMFTOOLS_AMBER_TUMORONLY.out.amber_baf_pcf
         .map{ meta, amber_file ->
-          amber_dir = amber_file.getParent()            
-          [ [ id: "${meta.id}", run_id: meta.run_id ], amber_dir ]
+          def amber_dir_tumoronly = amber_file.getParent()
+          [ [ id: "${meta.id}", run_id: meta.run_id ], amber_dir_tumoronly ]
         }
       
       cobalt_dir = HMFTOOLS_COBALT_TUMORONLY.out.cobalt_ratio_tsv_gz
         .map{ meta, cobalt_file ->
-          cobalt_dir = cobalt_file.getParent()
-          [ [ id: "${meta.id}", run_id: meta.run_id ], cobalt_dir ]
+          def cobalt_dir_tumoronly = cobalt_file.getParent()
+          [ [ id: "${meta.id}", run_id: meta.run_id ], cobalt_dir_tumoronly ]
         }
       
       ch_gripss_vcf = HMFTOOLS_GRIPSS_TUMORONLY.out.gripss_vcf
@@ -239,8 +239,8 @@ workflow VCF_STRUCTURAL_VARIANT_FILTRATION_GRIDSS_PURPLE_LINX {
       ch_linx = HMFTOOLS_PURPLE_TUMORONLY.out.purple_sv_vcf
         .join( HMFTOOLS_PURPLE_TUMORONLY.out.purple_sv_vcf_tbi )
         .map{ meta, purple_vcf, purple_vcf_tbi ->
-          purple_dir = purple_vcf.getParent()
-          [ meta, purple_vcf, purple_vcf_tbi, purple_dir]
+          def purple_dir_tumoronly = purple_vcf.getParent()
+          [ meta, purple_vcf, purple_vcf_tbi, purple_dir_tumoronly]
         }
 
       HMFTOOLS_LINX_TUMORONLY( ch_linx, ensembl_data_dir, driver_gene_panel, known_fusion_file )
@@ -248,8 +248,8 @@ workflow VCF_STRUCTURAL_VARIANT_FILTRATION_GRIDSS_PURPLE_LINX {
 
       linx = HMFTOOLS_LINX_TUMORONLY.out.linx_vis_copy_number_tsv
         .map{ meta, linx_file -> 
-          linx_dir = linx_file.getParent()
-          [ meta, linx_dir ]
+          def linx_dir_tumoronly = linx_file.getParent()
+          [ meta, linx_dir_tumoronly ]
         }
 
       HMFTOOLS_LINX_SVVISUALISER_TUMORONLY( linx, ensembl_data_dir )

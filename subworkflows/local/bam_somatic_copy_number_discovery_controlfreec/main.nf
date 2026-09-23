@@ -44,7 +44,7 @@ workflow BAM_SOMATIC_COPY_NUMBER_DISCOVERY_CONTROLFREEC {
     ch_freec_somatic = SAMTOOLS_MPILEUP_NORMAL.out.mpileup
       .combine( SAMTOOLS_MPILEUP_TUMOR.out.mpileup )
       .map{ normal_meta, normal_pileup, tumor_meta, tumor_pileup ->
-       meta = [:]
+       def meta = [:]
        meta.id = "${normal_meta.id}_${tumor_meta.id}"
        meta.normal_id = normal_meta.id
        meta.tumor_id = tumor_meta.id

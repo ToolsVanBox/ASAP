@@ -80,6 +80,6 @@ def getSampleName(meta, tumor_bam, normal_bam) {
     } else if (normal_bam) {
         return meta.id
     } else {
-        Sys.exit(1)
+        System.exit(1)
     }
 }

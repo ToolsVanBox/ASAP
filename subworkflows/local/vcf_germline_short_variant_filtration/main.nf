@@ -18,29 +18,23 @@ workflow VCF_GERMLINE_SHORT_VARIANT_FILTRATION {
     ch_vcfs = Channel.empty()
     ch_tbi = Channel.empty()
 
-    for ( tool in params.vcf_germline_short_variant_filtration.tool ) {
-      tool = tool.toLowerCase()      
-      known_tool = false    
+    def tool = params.vcf_germline_short_variant_filtration.tool.toLowerCase()
 
-      if ( tool == "gatk4" ) {
-        
-        VCF_GERMLINE_SHORT_VARIANT_FILTRATION_GATK4( ch_vcf_tbi, ch_fasta, ch_fai, ch_dict )
-        ch_versions = ch_versions.mix( VCF_GERMLINE_SHORT_VARIANT_FILTRATION_GATK4.out.versions )
+    if ( tool == "gatk4" ) {
 
-        ch_vcfs = ch_vcfs.mix( VCF_GERMLINE_SHORT_VARIANT_FILTRATION_GATK4.out.vcf )
-        ch_tbi = ch_tbi.mix( VCF_GERMLINE_SHORT_VARIANT_FILTRATION_GATK4.out.tbi )
-      
-        known_tool = true
-      }
+      VCF_GERMLINE_SHORT_VARIANT_FILTRATION_GATK4( ch_vcf_tbi, ch_fasta, ch_fai, ch_dict )
+      ch_versions = ch_versions.mix( VCF_GERMLINE_SHORT_VARIANT_FILTRATION_GATK4.out.versions )
 
-      if ( ! known_tool ) {
-       println ("WARNING: Skip ${tool}, because it's not known as a vcf variant filtration tool, this tool is not build in (yet).")
-      }
+      ch_vcfs = ch_vcfs.mix( VCF_GERMLINE_SHORT_VARIANT_FILTRATION_GATK4.out.vcf )
+      ch_tbi = ch_tbi.mix( VCF_GERMLINE_SHORT_VARIANT_FILTRATION_GATK4.out.tbi )
     }
+
+    else {
+      println ("WARNING: Skip ${tool}, because it's not known as a vcf variant filtration tool, this tool is not build in (yet).")
+    }
+
   emit:
     vcf = ch_vcfs // channel: [ meta, vcf ]
     tbi = ch_tbi // channel: [ meta, tbi ]
     versions = ch_versions // channel: [ versions.yml ]
 }
-
-

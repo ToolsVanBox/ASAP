@@ -12,11 +12,11 @@ workflow BAM_TUMORONLY_COPY_NUMBER_DISCOVERY {
     ch_fasta // channel: [ val(meta), path(fasta) ]
   main:
     ch_versions = Channel.empty()
-    
-    dbsnp = []
-    dbsnp_tbi = []
 
-    for ( dbsnp_file in params.genomes[params.genome].dbsnp ) {
+    def dbsnp = []
+    def dbsnp_tbi = []
+
+    params.genomes[params.genome].dbsnp.each { dbsnp_file ->
       def dbsnp_tbi_file = dbsnp_file+".tbi"
       def file_exists = file(dbsnp_file).exists()
       def tbi_exists = file(dbsnp_tbi_file).exists()
@@ -29,24 +29,18 @@ workflow BAM_TUMORONLY_COPY_NUMBER_DISCOVERY {
       }
     }
 
-    for ( tool in params.bam_tumoronly_copy_number_discovery.tool ) {
-      tool = tool.toLowerCase()      
-      known_tool = false    
+    def tool = params.bam_tumoronly_copy_number_discovery.tool.toLowerCase()
 
-      if ( tool == "controlfreec" ) {
-        
-        BAM_TUMORONLY_COPY_NUMBER_DISCOVERY_CONTROLFREEC( ch_bam_bai, ch_fasta, dbsnp, dbsnp_tbi )
-        ch_versions = ch_versions.mix( BAM_TUMORONLY_COPY_NUMBER_DISCOVERY_CONTROLFREEC.out.versions )
-      
-        known_tool = true
-      }
+    if ( tool == "controlfreec" ) {
 
-      if ( ! known_tool ) {
-       println ("WARNING: Skip ${tool}, because it's not known as a bam tumor-only short variant discovery tool, this tool is not build in (yet).")
-      }
+      BAM_TUMORONLY_COPY_NUMBER_DISCOVERY_CONTROLFREEC( ch_bam_bai, ch_fasta, dbsnp, dbsnp_tbi )
+      ch_versions = ch_versions.mix( BAM_TUMORONLY_COPY_NUMBER_DISCOVERY_CONTROLFREEC.out.versions )
     }
+
+    else {
+      println ("WARNING: Skip ${tool}, because it's not known as a bam tumor-only short variant discovery tool, this tool is not build in (yet).")
+    }
+
   emit:
     versions = ch_versions // channel: [ versions.yml ]
 }
-
-

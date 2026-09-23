@@ -39,15 +39,15 @@ include { BAM_HLA_TYPE_CALLING } from '../subworkflows/local/bam_hla_type_callin
 include { GATK4_SPLITINTERVALS } from '../modules/nf-core/gatk4/splitintervals/main'
 include { CUSTOM_DUMPSOFTWAREVERSIONS } from '../modules/nf-core/custom/dumpsoftwareversions/main.nf'
 
-ch_input = parseSampleSheet( Channel.fromSamplesheet("input") )
-
-ch_input_type = ch_input.branch{
-        bam:   it[0].data_type == "bam"
-        fastq: it[0].data_type == "fastq"
-        cram: it[0].data_type == "cram"
-    }
-
 workflow ASAP {
+
+    ch_input = parseSampleSheet( Channel.fromSamplesheet("input") )
+
+    ch_input_type = ch_input.branch{
+            bam:   it[0].data_type == "bam"
+            fastq: it[0].data_type == "fastq"
+            cram: it[0].data_type == "cram"
+        }
 
     // Create empty channels
     ch_versions = Channel.empty()
@@ -183,7 +183,7 @@ workflow ASAP {
             }
             .flatten()
             .map{ interval_file ->
-                m = file(interval_file).getName() =~ /^(\d+)-scattered.interval_list/
+                def m = file(interval_file).getName() =~ /^(\d+)-scattered.interval_list/
                 [ [id: m[0][1] ], interval_file]
             }
     }
@@ -350,11 +350,12 @@ workflow ASAP {
 }
 
 def parseSampleSheet( ch_csv ) {
+    def run_id
     if ( ! params.run_id ) {
         run_id = params.out_dir.split('/')[-1]
-    if ( params.out_dir == './' ) {
-        run_id = "${PWD}".split('/')[-1]
-    }
+        if ( params.out_dir == './' ) {
+            run_id = System.getenv('PWD').split('/')[-1]
+        }
     } else {
         run_id = params.run_id
     }
@@ -413,6 +414,9 @@ def flowcellLaneFromFastq(path) {
     line = line.substring(1)
     def fields = line.split(':')
     String fcid
+    def machine
+    def run_nr
+    def lane
 
     if (fields.size() >= 7) {
         // CASAVA 1.8+ format, from  https://support.illumina.com/help/BaseSpace_OLH_009008/Content/Source/Informatics/BS/FileFormat_FASTQ-files_swBS.htm

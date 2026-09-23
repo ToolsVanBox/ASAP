@@ -12,57 +12,45 @@ workflow FASTQ_QC_PRE_MAPPING {
   main:
     ch_reports = Channel.empty()
     ch_versions = Channel.empty()
-    
-    def run_fastqc = false 
-    
-    for ( tool in params.fastq_qc_pre_mapping.tool ) {
-      tool = tool.toLowerCase()      
-      def known_tool = false
-      
-      // Run FastQC 
-      if ( tool  == "fastqc" ) {
 
-          FASTQC( ch_fastq )
-          ch_reports = ch_reports.mix( FASTQC.out.zip.collect{ meta, logs -> logs } )
-          ch_versions = ch_versions.mix( FASTQC.out.versions.first() )
+    def run_fastqc = false
 
-          run_fastqc = true          
-          known_tool = true
+    // Run FastQC
+    if ( params.fastq_qc_pre_mapping.fastqc ) {
+
+        FASTQC( ch_fastq )
+        ch_reports = ch_reports.mix( FASTQC.out.zip.collect{ meta, logs -> logs } )
+        ch_versions = ch_versions.mix( FASTQC.out.versions.first() )
+
+        run_fastqc = true
+    }
+
+    // Run MultiQC
+    if ( params.fastq_qc_pre_mapping.multiqc ) {
+      if ( ! run_fastqc ) {
+        error("MultiQC cannot be runned in the pre mapping QC step without FastQC, please set params.fastq_qc_pre_mapping.fastqc = true in ${projectDir}/configs/tools.config")
       }
-      
-      // Run MultiQC
-      if ( tool == "multiqc" ) {    
-        if ( ! run_fastqc ) {
-          error("MultiQC cannot be runned in the pre mapping QC step without FastQC, please add FastQC to params.fastq_qc_pre_mapping.tool in ${projectDir}/configs/subworkflows/local/fastq_qc_pre_mapping")
-        } 
 
-        CUSTOM_DUMPSOFTWAREVERSIONS( ch_versions.unique().collectFile(name: 'collated_versions.yml') )
-        
-        multiqc_files = Channel.empty()
-        multiqc_files = multiqc_files.mix( CUSTOM_DUMPSOFTWAREVERSIONS.out.mqc_yml.collect() )
-        multiqc_files = multiqc_files.mix( FASTQC.out.zip.collect{it[1]}.ifEmpty([]) )
+      CUSTOM_DUMPSOFTWAREVERSIONS( ch_versions.unique().collectFile(name: 'collated_versions.yml') )
 
-        multiqc_custom_config = Channel.empty()
-        multiqc_logo = Channel.empty()
+      multiqc_files = Channel.empty()
+      multiqc_files = multiqc_files.mix( CUSTOM_DUMPSOFTWAREVERSIONS.out.mqc_yml.collect() )
+      multiqc_files = multiqc_files.mix( FASTQC.out.zip.collect{it[1]}.ifEmpty([]) )
 
-        multiqc_config = Channel.fromPath( "$projectDir/assets/multiqc_config.yml", checkIfExists: true )
+      multiqc_custom_config = Channel.empty()
+      multiqc_logo = Channel.empty()
 
-        MULTIQC( multiqc_files.collect(), multiqc_config.toList(), multiqc_custom_config.toList(), multiqc_logo.toList() )
+      multiqc_config = Channel.fromPath( "$projectDir/assets/multiqc_config.yml", checkIfExists: true )
 
-        multiqc_report = MULTIQC.out.report.toList()
-        ch_versions = ch_versions.mix( MULTIQC.out.versions)
-        
-        known_tool = true    
+      MULTIQC( multiqc_files.collect(), multiqc_config.toList(), multiqc_custom_config.toList(), multiqc_logo.toList() )
+
+      multiqc_report = MULTIQC.out.report.toList()
+      ch_versions = ch_versions.mix( MULTIQC.out.versions)
     }
-
-    if ( ! known_tool ) {
-      println ("WARNING: Skip ${tool}, because it's not known as a QC pre mapping tool, this tool is not build in (yet).")
-    }
-  }
 
   emit:
     fastqc = ch_reports // channel: [ fastqc_reports ]
     multiqc = multiqc_report // channel: [ multiqc_report ]
     versions = ch_versions // channel: [ versions.yml ]
-        
+
 }

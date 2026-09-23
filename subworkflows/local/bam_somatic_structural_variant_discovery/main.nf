@@ -15,29 +15,22 @@ workflow BAM_SOMATIC_STRUCTURAL_VARIANT_DISCOVERY {
   main:
     ch_versions = Channel.empty()
 
-    for ( tool in params.bam_somatic_structural_variant_discovery.tool ) {
-      tool = tool.toLowerCase()      
-      known_tool = false   
+    def tool = params.bam_somatic_structural_variant_discovery.tool.toLowerCase()
 
-      ch_manta_somatic = ch_bam_bai_normal_tumor
-        .map{ meta, normal_bam, normal_bai, tumor_bam, tumor_bai ->
-          [ meta, normal_bam, normal_bai, tumor_bam, tumor_bai, [], [] ]
-        }
-        
-      if ( tool == "manta" ) {
-        BAM_SOMATIC_STRUCTURAL_VARIANT_DISCOVERY_MANTA( ch_manta_somatic, ch_fasta, ch_fai )
-        ch_versions = ch_versions.mix( BAM_SOMATIC_STRUCTURAL_VARIANT_DISCOVERY_MANTA.out.versions )
-      
-        known_tool = true
+    ch_manta_somatic = ch_bam_bai_normal_tumor
+      .map{ meta, normal_bam, normal_bai, tumor_bam, tumor_bai ->
+        [ meta, normal_bam, normal_bai, tumor_bam, tumor_bai, [], [] ]
       }
 
-      if ( ! known_tool ) {
-       println ("WARNING: Skip ${tool}, because it's not known as a bam somatic short variant discovery tool, this tool is not build in (yet).")
-      }
+    if ( tool == "manta" ) {
+      BAM_SOMATIC_STRUCTURAL_VARIANT_DISCOVERY_MANTA( ch_manta_somatic, ch_fasta, ch_fai )
+      ch_versions = ch_versions.mix( BAM_SOMATIC_STRUCTURAL_VARIANT_DISCOVERY_MANTA.out.versions )
     }
-    
+
+    else {
+      println ("WARNING: Skip ${tool}, because it's not known as a bam somatic short variant discovery tool, this tool is not build in (yet).")
+    }
+
   emit:
     versions = ch_versions // channel: [ versions.yml ]
 }
-
-

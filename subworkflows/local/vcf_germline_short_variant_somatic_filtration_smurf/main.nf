@@ -56,11 +56,11 @@ workflow VCF_GERMLINE_SHORT_VARIANT_SOMATIC_FILTRATION_SMURF {
           .map{ meta, bam, bai ->
             if (meta.sample_type == "normal") {
               // meta2 = meta - meta.subMap('sample','sample_type','id')
-              meta2 = [:]
+              def meta2 = [:]
               meta2.run_id = meta.run_id
               [ meta2, meta.sample ]
             } else {
-              meta2 = [:]
+              def meta2 = [:]
               meta2.run_id = meta.run_id
               [ meta2, [] ]
             }
@@ -70,7 +70,7 @@ workflow VCF_GERMLINE_SHORT_VARIANT_SOMATIC_FILTRATION_SMURF {
             ch_bam_bai
               .map{ meta, bam, bai ->
                 // meta = meta - meta.subMap('sample','sample_type','id')
-                meta2 = [:]
+                def meta2 = [:]
                 meta2.run_id = meta.run_id
                 [meta2, bam, bai]
               }

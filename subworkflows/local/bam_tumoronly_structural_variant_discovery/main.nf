@@ -15,24 +15,17 @@ workflow BAM_TUMORONLY_STRUCTURAL_VARIANT_DISCOVERY {
   main:
     ch_versions = Channel.empty()
 
-    for ( tool in params.bam_tumoronly_structural_variant_discovery.tool ) {
-      tool = tool.toLowerCase()      
-      known_tool = false   
-      
-      if ( tool == "manta" ) {
-        BAM_TUMORONLY_STRUCTURAL_VARIANT_DISCOVERY_MANTA( ch_bam_bai_tumor, ch_fasta, ch_fai )
-        ch_versions = ch_versions.mix( BAM_TUMORONLY_STRUCTURAL_VARIANT_DISCOVERY_MANTA.out.versions )
-      
-        known_tool = true
-      }
+    def tool = params.bam_tumoronly_structural_variant_discovery.tool.toLowerCase()
 
-      if ( ! known_tool ) {
-       println ("WARNING: Skip ${tool}, because it's not known as a bam tumor only short variant discovery tool, this tool is not build in (yet).")
-      }
+    if ( tool == "manta" ) {
+      BAM_TUMORONLY_STRUCTURAL_VARIANT_DISCOVERY_MANTA( ch_bam_bai_tumor, ch_fasta, ch_fai )
+      ch_versions = ch_versions.mix( BAM_TUMORONLY_STRUCTURAL_VARIANT_DISCOVERY_MANTA.out.versions )
     }
-    
+
+    else {
+      println ("WARNING: Skip ${tool}, because it's not known as a bam tumor only short variant discovery tool, this tool is not build in (yet).")
+    }
+
   emit:
     versions = ch_versions // channel: [ versions.yml ]
 }
-
-

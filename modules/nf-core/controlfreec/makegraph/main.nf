@@ -23,9 +23,9 @@ process CONTROLFREEC_MAKEGRAPH {
     script:
     def args = task.ext.args ?: ""
     def prefix = task.ext.prefix ?: "${meta.id}"
-    def baf = baf ?: ""
+    def baf_val = baf ?: ""
     """
-    cat \$(which makeGraph.R) | R --slave --args ${ploidy} ${args} ${ratio} ${baf}
+    cat \$(which makeGraph.R) | R --slave --args ${ploidy} ${args} ${ratio} ${baf_val}
 
     mv *_BAF.txt.png ${prefix}_BAF.png
     mv *_ratio.txt.log2.png ${prefix}_ratio.log2.png

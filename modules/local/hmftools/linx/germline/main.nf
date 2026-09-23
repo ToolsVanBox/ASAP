@@ -35,8 +35,8 @@ process HMFTOOLS_LINX_GERMLINE {
     def args = task.ext.args ?: ''
     def prefix = task.ext.prefix ?: "${meta.id}"
     def sample = meta.id
-    def driver_gene_panel = driver_gene_panel ? "-driver_gene_panel ${driver_gene_panel}" : ""
-    def known_fusion_file = known_fusion_file ? "-known_fusion_file ${known_fusion_file}" : ""
+    def driver_gene_panel_val = driver_gene_panel ? "-driver_gene_panel ${driver_gene_panel}" : ""
+    def known_fusion_file_val = known_fusion_file ? "-known_fusion_file ${known_fusion_file}" : ""
     def VERSION = '1.23.6' // WARN: Version information not provided by tool on CLI. Please update this string when bumping container versions.
 
     """ 
@@ -49,8 +49,8 @@ process HMFTOOLS_LINX_GERMLINE {
         -purple_dir ${purple_dir} \\
         -output_dir ./ \\
         -ensembl_data_dir ${ensembl_data_dir} \\
-        ${known_fusion_file} \\
-        ${driver_gene_panel}
+        ${known_fusion_file_val} \\
+        ${driver_gene_panel_val}
     
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":

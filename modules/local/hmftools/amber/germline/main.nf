@@ -24,7 +24,7 @@ process HMFTOOLS_AMBER_GERMLINE {
     def args = task.ext.args ?: ''
     def prefix = task.ext.prefix ?: "${meta.id}"    
     def reference = meta.id
-    def bafsnps = bafsnps ? "-loci ${bafsnps}" : ""
+    def bafsnps_val = bafsnps ? "-loci ${bafsnps}" : ""
     def VERSION = '3.9' // WARN: Version information not provided by tool on CLI. Please update this string when bumping container versions.
     
     """    
@@ -34,7 +34,7 @@ process HMFTOOLS_AMBER_GERMLINE {
 		-threads ${task.cpus} \\
 		-reference ${reference} \\
         -reference_bam ${bam} \\
-        ${bafsnps} \\
+        ${bafsnps_val} \\
 		-ref_genome ${fasta} \\
 		-output_dir ./
     

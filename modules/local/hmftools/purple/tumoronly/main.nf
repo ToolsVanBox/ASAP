@@ -36,9 +36,9 @@ process HMFTOOLS_PURPLE_TUMORONLY {
     def prefix = task.ext.prefix ?: "${meta.id}"
     def args = task.ext.args ?: ''
     def tumor = meta.id
-    def gc_profile = gc_profile ? "-gc_profile ${gc_profile}" : ""
+    def gc_profile_val = gc_profile ? "-gc_profile ${gc_profile}" : ""
     def run_drivers = driver_gene_panel ? "-run_drivers -driver_gene_panel ${driver_gene_panel}" : ""
-    def known_hotspot_file = known_hotspot_file ? "-somatic_hotspots ${known_hotspot_file}" : ""
+    def known_hotspot_file_val = known_hotspot_file ? "-somatic_hotspots ${known_hotspot_file}" : ""
     def VERSION = '3.7.1' // WARN: Version information not provided by tool on CLI. Please update this string when bumping container versions.
     
     """ 
@@ -50,13 +50,13 @@ process HMFTOOLS_PURPLE_TUMORONLY {
         -amber ${amber} \\
         -cobalt ${cobalt} \\
         -output_dir ./ \\
-        ${gc_profile} \\
+        ${gc_profile_val} \\
         -ensembl_data_dir ${ensembl_data_dir} \\
         -ref_genome ${fasta} \\
         -structural_vcf ${gripss_filtered_vcf} \\
         -sv_recovery_vcf ${gripss_vcf} \\
         ${run_drivers} \\
-        ${known_hotspot_file} \\
+        ${known_hotspot_file_val} \\
         -circos circos
     
     cat <<-END_VERSIONS > versions.yml

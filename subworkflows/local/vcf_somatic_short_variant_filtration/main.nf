@@ -26,26 +26,22 @@ workflow VCF_SOMATIC_SHORT_VARIANT_FILTRATION {
     ch_tbi = Channel.empty()
     ch_stats = Channel.empty()
 
-    for ( tool in params.vcf_somatic_short_variant_filtration.tool ) {
-      tool = tool.toLowerCase()      
-      known_tool = false    
+    def tool = params.vcf_somatic_short_variant_filtration.tool.toLowerCase()
 
-      if ( tool == "mutect2" ) {
-        
-        VCF_SOMATIC_SHORT_VARIANT_FILTRATION_MUTECT2( ch_somatic_vcf, ch_somatic_tbi, ch_f1r2, ch_somatic_stats, ch_bam_bai_tumor, ch_bam_bai_normal, ch_split_intervals, ch_fasta, ch_fai, ch_dict )
-        ch_versions = ch_versions.mix( VCF_SOMATIC_SHORT_VARIANT_FILTRATION_MUTECT2.out.versions )
+    if ( tool == "mutect2" ) {
 
-        ch_vcfs = ch_vcfs.mix( VCF_SOMATIC_SHORT_VARIANT_FILTRATION_MUTECT2.out.filtered_vcf )
-        ch_tbi = ch_tbi.mix( VCF_SOMATIC_SHORT_VARIANT_FILTRATION_MUTECT2.out.filtered_tbi )
-        ch_stats = ch_stats.mix( VCF_SOMATIC_SHORT_VARIANT_FILTRATION_MUTECT2.out.filtered_stats )
-      
-        known_tool = true
-      }
+      VCF_SOMATIC_SHORT_VARIANT_FILTRATION_MUTECT2( ch_somatic_vcf, ch_somatic_tbi, ch_f1r2, ch_somatic_stats, ch_bam_bai_tumor, ch_bam_bai_normal, ch_split_intervals, ch_fasta, ch_fai, ch_dict )
+      ch_versions = ch_versions.mix( VCF_SOMATIC_SHORT_VARIANT_FILTRATION_MUTECT2.out.versions )
 
-      if ( ! known_tool ) {
-       println ("WARNING: Skip ${tool}, because it's not known as a vcf variant filtration tool, this tool is not build in (yet).")
-      }
+      ch_vcfs = ch_vcfs.mix( VCF_SOMATIC_SHORT_VARIANT_FILTRATION_MUTECT2.out.filtered_vcf )
+      ch_tbi = ch_tbi.mix( VCF_SOMATIC_SHORT_VARIANT_FILTRATION_MUTECT2.out.filtered_tbi )
+      ch_stats = ch_stats.mix( VCF_SOMATIC_SHORT_VARIANT_FILTRATION_MUTECT2.out.filtered_stats )
     }
+
+    else {
+      println ("WARNING: Skip ${tool}, because it's not known as a vcf variant filtration tool, this tool is not build in (yet).")
+    }
+
   emit:
     vcf = ch_vcfs                   // channel: [ meta, vcf ]
     tbi = ch_tbi                    // channel: [ meta, tbi ]

@@ -11,17 +11,18 @@ workflow PREPARE_GENOME {
         fasta // channel: [ meta, fasta ]
         tool // val(tool)
     main:
-        versions = Channel.empty()
+        def versions = Channel.empty()
+        def index
 
         if ( tool.toString().toLowerCase() == "bwamem1" ) {
             BWA_INDEX( fasta )     // If aligner is bwa-mem
             versions = versions.mix(BWA_INDEX.out.versions)
-            index = BWA_INDEX.out.index.map{ meta, index -> [index] }.collect()      // path: bwa/*
-        } 
+            index = BWA_INDEX.out.index.map{ meta, idx -> [idx] }.collect()      // path: bwa/*
+        }
         else if ( tool.toString().toLowerCase() == "bwamem2" ) {
             BWAMEM2_INDEX( fasta )     // If aligner is bwa-mem2
             versions = versions.mix(BWAMEM2_INDEX.out.versions)
-            index = BWAMEM2_INDEX.out.index.map{ meta, index -> [index] }.collect()      // path: bwamem2/*
+            index = BWAMEM2_INDEX.out.index.map{ meta, idx -> [idx] }.collect()      // path: bwamem2/*
         }
      emit:
         index = index // channel: path: bwa/*
