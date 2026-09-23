@@ -27,6 +27,7 @@ include { BAM_TUMORONLY_STRUCTURAL_VARIANT_DISCOVERY } from '../subworkflows/loc
 include { BAM_TUMORONLY_COPY_NUMBER_DISCOVERY } from '../subworkflows/local/bam_tumoronly_copy_number_discovery/main.nf'
 
 include { VCF_GERMLINE_SHORT_VARIANT_FILTRATION } from '../subworkflows/local/vcf_germline_short_variant_filtration/main.nf'
+include { VCF_GERMLINE_JOINT_GENOTYPING } from '../subworkflows/local/vcf_germline_joint_genotyping/main.nf'
 include { VCF_SOMATIC_SHORT_VARIANT_FILTRATION } from '../subworkflows/local/vcf_somatic_short_variant_filtration/main.nf'
 include { VCF_SHORT_VARIANT_ANNOTATION } from '../subworkflows/local/vcf_short_variant_annotation/main.nf'
 include { VCF_STRUCTURAL_VARIANT_FILTRATION } from '../subworkflows/local/vcf_structural_variant_filtration/main.nf'
@@ -37,9 +38,19 @@ include { BAM_HLA_TYPE_CALLING } from '../subworkflows/local/bam_hla_type_callin
 
 // Include nf-core modules
 include { GATK4_SPLITINTERVALS } from '../modules/nf-core/gatk4/splitintervals/main'
+include { GATK4_SPLITINTERVALS as GATK4_SPLITINTERVALS_SOMATIC } from '../modules/nf-core/gatk4/splitintervals/main'
+include { GATK4_SPLITINTERVALS as GATK4_SPLITINTERVALS_GENOTYPING } from '../modules/nf-core/gatk4/splitintervals/main'
 include { CUSTOM_DUMPSOFTWAREVERSIONS } from '../modules/nf-core/custom/dumpsoftwareversions/main.nf'
 
 workflow ASAP {
+
+    // Start-up checks for run.config files written for an earlier version
+    if ( params.genomes[params.genome].containsKey('interval_list') ) {
+        error "genomes.${params.genome}.interval_list no longer exists: use interval_list_bqsr (scatter shards for BQSR + HaplotypeCaller), interval_list_genotyping (joint genotyping, pass 2) and interval_list_somatic (see configs/genomic_resources.config)"
+    }
+    if ( params.run.bam_germline_short_variant_discovery && params.run.vcf_germline_joint_genotyping ) {
+        error "params.run.bam_germline_short_variant_discovery and params.run.vcf_germline_joint_genotyping are both true: pass 1 (BAM to VCF and gVCFs) and pass 2 (joint genotyping of gVCFs) are separate runs, each with its own run.config and samplesheet"
+    }
 
     ch_input = parseSampleSheet( Channel.fromSamplesheet("input") )
 
@@ -168,45 +179,93 @@ workflow ASAP {
         ch_versions = ch_versions.mix( BAM_TELOMERES.out.versions )
     }   
    
-    // Variant calling
-    if ( params.run.bam_germline_short_variant_discovery || params.run.bam_somatic_short_variant_discovery ) {
-        def interval_list = file( params.genomes[params.genome].interval_list, checkIfExists: true )
-    
-        ch_intervals = Channel.value( interval_list )
-            .map{ genome_interval -> [ [ id:'intervals' ], genome_interval ] }    
+    // Variant calling. Each job has its own interval list (genomic_resources.config) and its own scatter.
+    ch_split_intervals = Channel.empty()
+    ch_split_intervals_somatic = Channel.empty()
+    ch_split_intervals_genotyping = Channel.empty()
+
+    // BQSR + HaplotypeCaller shards (whole genome)
+    if ( params.run.bam_germline_short_variant_discovery ) {
+        def interval_list_bqsr = file( params.genomes[params.genome].interval_list_bqsr, checkIfExists: true )
+
+        ch_intervals = Channel.value( interval_list_bqsr )
+            .map{ genome_interval -> [ [ id:'intervals' ], genome_interval ] }
 
         GATK4_SPLITINTERVALS( ch_intervals, ch_fasta, ch_fai, ch_dict )
-        ch_versions = ch_versions.mix( GATK4_SPLITINTERVALS.out.versions )  
+        ch_versions = ch_versions.mix( GATK4_SPLITINTERVALS.out.versions )
 
-        ch_split_intervals = GATK4_SPLITINTERVALS.out.split_intervals
-            .map{ meta, intervals -> 
-                [ intervals ]
-            }
-            .flatten()
-            .map{ interval_file ->
-                def m = file(interval_file).getName() =~ /^(\d+)-scattered.interval_list/
-                [ [id: m[0][1] ], interval_file]
-            }
+        ch_split_intervals = toIntervalShards( GATK4_SPLITINTERVALS.out.split_intervals )
     }
 
-    // Germline short variant calling
-    if ( params.run.bam_germline_short_variant_discovery ) {        
+    // Mutect2 shards
+    if ( params.run.bam_somatic_short_variant_discovery ) {
+        def interval_list_somatic = file( params.genomes[params.genome].interval_list_somatic, checkIfExists: true )
+
+        ch_intervals_somatic = Channel.value( interval_list_somatic )
+            .map{ somatic_interval -> [ [ id:'intervals_somatic' ], somatic_interval ] }
+
+        GATK4_SPLITINTERVALS_SOMATIC( ch_intervals_somatic, ch_fasta, ch_fai, ch_dict )
+        ch_versions = ch_versions.mix( GATK4_SPLITINTERVALS_SOMATIC.out.versions )
+
+        ch_split_intervals_somatic = toIntervalShards( GATK4_SPLITINTERVALS_SOMATIC.out.split_intervals )
+    }
+
+    // Joint genotyping targets (pass 2). The flags used there only make sense for a small target list, so a
+    // list that looks genome-wide is refused before anything runs.
+    if ( params.run.vcf_germline_joint_genotyping ) {
+        def interval_list_genotyping = file( params.genomes[params.genome].interval_list_genotyping, checkIfExists: true )
+        def target_bases = interval_list_genotyping.readLines()
+            .findAll{ line -> line.trim() && !line.startsWith('@') }
+            .sum( 0 ){ line ->
+                def fields = line.split('\t')
+                (fields[2] as long) - (fields[1] as long) + 1
+            }
+        if ( target_bases > params.joint_genotyping.max_target_bases ) {
+            error "Joint genotyping: ${interval_list_genotyping} covers ${target_bases} bases (limit params.joint_genotyping.max_target_bases = ${params.joint_genotyping.max_target_bases}). Pass 2 needs the curated target list (genomes.${params.genome}.interval_list_genotyping), not a genome-wide one - with --include-non-variant-sites a genome-wide list would emit every base."
+        }
+
+        ch_intervals_genotyping = Channel.value( interval_list_genotyping )
+            .map{ target_interval -> [ [ id:'intervals_genotyping' ], target_interval ] }
+
+        GATK4_SPLITINTERVALS_GENOTYPING( ch_intervals_genotyping, ch_fasta, ch_fai, ch_dict )
+        ch_versions = ch_versions.mix( GATK4_SPLITINTERVALS_GENOTYPING.out.versions )
+
+        ch_split_intervals_genotyping = toIntervalShards( GATK4_SPLITINTERVALS_GENOTYPING.out.split_intervals )
+    }
+
+    // Germline short variant calling (pass 1): BAM -> BQSR -> HaplotypeCaller -> per-batch genotyping
+    if ( params.run.bam_germline_short_variant_discovery ) {
         BAM_GERMLINE_SHORT_VARIANT_DISCOVERY( ch_bam_bai, ch_split_intervals, ch_fasta, ch_fai, ch_dict )
         ch_versions = ch_versions.mix( BAM_GERMLINE_SHORT_VARIANT_DISCOVERY.out.versions )
 
-        ch_germline_vcfs = BAM_GERMLINE_SHORT_VARIANT_DISCOVERY.out.vcf 
-        ch_germline_tbi = BAM_GERMLINE_SHORT_VARIANT_DISCOVERY.out.tbi 
-        // Variant filtration
-        if ( params.run.vcf_germline_short_variant_filtration ) {
-            ch_germline_variant_filtration = ch_germline_vcfs
-                .join( ch_germline_tbi )
+        ch_germline_vcfs = BAM_GERMLINE_SHORT_VARIANT_DISCOVERY.out.vcf
+        ch_germline_tbi = BAM_GERMLINE_SHORT_VARIANT_DISCOVERY.out.tbi
+    }
 
-            VCF_GERMLINE_SHORT_VARIANT_FILTRATION( ch_germline_variant_filtration, ch_fasta, ch_fai, ch_dict )
-            ch_versions = ch_versions.mix( VCF_GERMLINE_SHORT_VARIANT_FILTRATION.out.versions )
+    // Germline joint genotyping (pass 2): per-sample gVCFs from the samplesheet -> one multi-sample VCF
+    if ( params.run.vcf_germline_joint_genotyping ) {
+        ch_gvcf_tbi = ch_input_type.gvcf
+            .map{ meta, gvcf, tbi ->
+                [ meta, gvcf, tbi ]
+            }
 
-            ch_germline_vcfs = VCF_GERMLINE_SHORT_VARIANT_FILTRATION.out.vcf
-            ch_germline_tbi = VCF_GERMLINE_SHORT_VARIANT_FILTRATION.out.tbi
-        }
+        VCF_GERMLINE_JOINT_GENOTYPING( ch_gvcf_tbi, ch_split_intervals_genotyping, ch_fasta, ch_fai, ch_dict )
+        ch_versions = ch_versions.mix( VCF_GERMLINE_JOINT_GENOTYPING.out.versions )
+
+        ch_germline_vcfs = VCF_GERMLINE_JOINT_GENOTYPING.out.vcf
+        ch_germline_tbi = VCF_GERMLINE_JOINT_GENOTYPING.out.tbi
+    }
+
+    // Germline variant filtration (optional VQSR is in the discovery step; this is the hard filter)
+    if ( ( params.run.bam_germline_short_variant_discovery || params.run.vcf_germline_joint_genotyping ) && params.run.vcf_germline_short_variant_filtration ) {
+        ch_germline_variant_filtration = ch_germline_vcfs
+            .join( ch_germline_tbi )
+
+        VCF_GERMLINE_SHORT_VARIANT_FILTRATION( ch_germline_variant_filtration, ch_fasta, ch_fai, ch_dict )
+        ch_versions = ch_versions.mix( VCF_GERMLINE_SHORT_VARIANT_FILTRATION.out.versions )
+
+        ch_germline_vcfs = VCF_GERMLINE_SHORT_VARIANT_FILTRATION.out.vcf
+        ch_germline_tbi = VCF_GERMLINE_SHORT_VARIANT_FILTRATION.out.tbi
     }
 
     // Germline copy number discovery 
@@ -253,7 +312,7 @@ workflow ASAP {
 
     // Somatic short variant discovery 
     if ( params.run.bam_somatic_short_variant_discovery ) {
-        BAM_SOMATIC_SHORT_VARIANT_DISCOVERY( ch_bam_bai_sample_type.tumor, ch_bam_bai_sample_type.normal, ch_split_intervals, ch_fasta, ch_fai, ch_dict )
+        BAM_SOMATIC_SHORT_VARIANT_DISCOVERY( ch_bam_bai_sample_type.tumor, ch_bam_bai_sample_type.normal, ch_split_intervals_somatic, ch_fasta, ch_fai, ch_dict )
         ch_versions = ch_versions.mix( BAM_SOMATIC_SHORT_VARIANT_DISCOVERY.out.versions )
         
         ch_somatic_vcfs = BAM_SOMATIC_SHORT_VARIANT_DISCOVERY.out.vcf 
@@ -263,7 +322,7 @@ workflow ASAP {
 
         // Variant filtration 
         if ( params.run.vcf_somatic_short_variant_filtration ) {
-            VCF_SOMATIC_SHORT_VARIANT_FILTRATION(ch_somatic_vcfs, ch_somatic_tbi, ch_somatic_f1r2, ch_somatic_stats, ch_bam_bai_sample_type.tumor, ch_bam_bai_sample_type.normal, ch_split_intervals, ch_fasta, ch_fai, ch_dict  )
+            VCF_SOMATIC_SHORT_VARIANT_FILTRATION(ch_somatic_vcfs, ch_somatic_tbi, ch_somatic_f1r2, ch_somatic_stats, ch_bam_bai_sample_type.tumor, ch_bam_bai_sample_type.normal, ch_split_intervals_somatic, ch_fasta, ch_fai, ch_dict  )
             ch_versions = ch_versions.mix( VCF_SOMATIC_SHORT_VARIANT_FILTRATION.out.versions )
 
             ch_somatic_vcfs = VCF_SOMATIC_SHORT_VARIANT_FILTRATION.out.vcf
@@ -297,7 +356,7 @@ workflow ASAP {
     
     // Short variant annotation 
     if ( params.run.vcf_short_variant_annotation ) {
-        if (params.run.bam_germline_short_variant_discovery){
+        if (params.run.bam_germline_short_variant_discovery || params.run.vcf_germline_joint_genotyping){
             ch_input_annotation_vcfs = ch_input_annotation_vcfs.mix(ch_germline_vcfs)
         }
         if (params.run.bam_somatic_short_variant_discovery){
@@ -348,6 +407,19 @@ workflow ASAP {
 
     CUSTOM_DUMPSOFTWAREVERSIONS(ch_versions.unique().collectFile(name: 'collated_versions.yml'))
     version_yaml = CUSTOM_DUMPSOFTWAREVERSIONS.out.mqc_yml.collect()
+}
+
+// scattered interval files -> [ [ id: shard number ], interval_file ]
+def toIntervalShards( ch_split ) {
+    return ch_split
+        .map{ meta, intervals ->
+            [ intervals ]
+        }
+        .flatten()
+        .map{ interval_file ->
+            def m = file(interval_file).getName() =~ /^(\d+)-scattered.interval_list/
+            [ [id: m[0][1] ], interval_file ]
+        }
 }
 
 def parseSampleSheet( ch_csv ) {
