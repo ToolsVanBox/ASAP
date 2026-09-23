@@ -3,8 +3,8 @@ process GRIDSS_ANNOTATEINSERTEDSEQUENCE {
     label 'process_medium'
 
     container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
-        'https://depot.galaxyproject.org/singularity/gridss:2.13.2--h270b39a_0':
-        'biocontainers/gridss:2.13.2--h270b39a_0' }"
+        'https://depot.galaxyproject.org/singularity/' + params.containers.gridss :
+        'biocontainers/' + params.containers.gridss }"
 
     input:
     tuple val(meta), path(gridss_driver_vcf)

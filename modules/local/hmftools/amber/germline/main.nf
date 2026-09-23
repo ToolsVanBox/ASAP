@@ -3,8 +3,8 @@ process HMFTOOLS_AMBER_GERMLINE {
     label 'process_medium'
 
     container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
-        'https://depot.galaxyproject.org/singularity/hmftools-amber:3.9--hdfd78af_1':
-        'biocontainers/hmftools-amber:3.9--hdfd78af_1' }"
+        'https://depot.galaxyproject.org/singularity/' + params.containers.hmftools_amber :
+        'biocontainers/' + params.containers.hmftools_amber }"
 
     input:
     tuple val(meta), path(bam), path(bai)

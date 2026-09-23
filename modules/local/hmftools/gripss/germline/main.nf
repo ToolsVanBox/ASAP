@@ -3,8 +3,8 @@ process HMFTOOLS_GRIPSS_GERMLINE {
     label 'process_medium'
 
     container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
-        'https://depot.galaxyproject.org/singularity/hmftools-gripss:2.3.2--hdfd78af_0':
-        'biocontainers/hmftools-gripss:2.3.2--hdfd78af_0' }"
+        'https://depot.galaxyproject.org/singularity/' + params.containers.hmftools_gripss :
+        'biocontainers/' + params.containers.hmftools_gripss }"
 
     input:
     tuple val(meta), path(gridss_unfiltered_vcf)

@@ -4,8 +4,8 @@ process FINGERPRINT_HEATMAP {
     // container = 'docker.io/vanboxtelbioinformatics/asap_r:1.0'
 
     container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
-        'docker://vanboxtelbioinformatics/asap_r:1.1':
-        params.artifact_registry_path + '/asap_r:1.1' }"
+        'docker://vanboxtelbioinformatics/' + params.containers.asap_r :
+        params.artifact_registry_path + '/' + params.containers.asap_r }"
 
 
     input:

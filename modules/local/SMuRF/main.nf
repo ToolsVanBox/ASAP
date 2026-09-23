@@ -3,8 +3,8 @@ process SMURF {
   label 'process_single'
   
   container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
-        'docker://vanboxtelbioinformatics/smurf:3.0.4':
-        params.artifact_registry_path + '/smurf:3.0.4' }"
+        'docker://vanboxtelbioinformatics/' + params.containers.smurf :
+        params.artifact_registry_path + '/' + params.containers.smurf }"
   
   input:
     tuple val(meta), path(vcf), path(tbi), path(bams), path(bai)    

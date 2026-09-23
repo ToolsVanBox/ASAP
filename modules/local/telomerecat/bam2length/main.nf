@@ -2,7 +2,7 @@ process TELOMERECAT_BAM2LENGTH {
     tag "${meta.id}"
     label 'process_medium'
 
-    container "quay.io/wtsicgp/telomerecat:4.0.2"
+    container "quay.io/wtsicgp/${params.containers.telomerecat}"
 
     input:
     tuple val(meta), path(bam), path(bai)

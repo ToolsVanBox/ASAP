@@ -3,8 +3,8 @@ process HMFTOOLS_PURPLE_GERMLINE {
     label 'process_medium'
 
     container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
-        'https://depot.galaxyproject.org/singularity/hmftools-purple:3.7.1--hdfd78af_0':
-        'biocontainers/hmftools-purple:3.7.1--hdfd78af_0' }"
+        'https://depot.galaxyproject.org/singularity/' + params.containers.hmftools_purple :
+        'biocontainers/' + params.containers.hmftools_purple }"
 
     input:
     tuple val(meta), path(gripss_vcf), path(gripss_vcf_tbi), path(gripss_filtered_vcf), path(gripss_filtered_vcf_tbi), path(amber), path(cobalt)

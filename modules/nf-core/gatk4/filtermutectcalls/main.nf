@@ -4,9 +4,8 @@ process GATK4_FILTERMUTECTCALLS {
 
     // conda "bioconda::gatk4=4.4.0.0"
     container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
-        'https://depot.galaxyproject.org/singularity/gatk4:4.4.0.0--py36hdfd78af_0':
-        params.artifact_registry_path + '/gatk4:4.4.0.0--py36hdfd78af_0' }"
-//        'biocontainers/gatk4:4.4.0.0--py36hdfd78af_0' }"
+        'https://depot.galaxyproject.org/singularity/' + params.containers.gatk4 :
+        params.artifact_registry_path + '/' + params.containers.gatk4 }"
 
     input:
     tuple val(meta), path(vcf), path(vcf_tbi), path(stats), path(orientationbias), path(segmentation), path(table), val(estimate)

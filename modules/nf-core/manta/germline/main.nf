@@ -5,8 +5,8 @@ process MANTA_GERMLINE {
 
     // conda "bioconda::manta=1.6.0"
     container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
-        'https://depot.galaxyproject.org/singularity/manta:1.6.0--h9ee0642_1' :
-        'biocontainers/manta:1.6.0--h9ee0642_1' }"
+        'https://depot.galaxyproject.org/singularity/' + params.containers.manta :
+        'biocontainers/' + params.containers.manta }"
 
     input:
     //Matching the target bed with the input sample allows to parallelize the same sample run across different intervals or a single bed file

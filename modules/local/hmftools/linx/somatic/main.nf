@@ -3,8 +3,8 @@ process HMFTOOLS_LINX_SOMATIC {
     label 'process_medium'
 
     container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
-        'https://depot.galaxyproject.org/singularity/hmftools-linx:1.23.6--hdfd78af_0':
-        'biocontainers/hmftools-linx:1.23.6--hdfd78af_0' }"
+        'https://depot.galaxyproject.org/singularity/' + params.containers.hmftools_linx :
+        'biocontainers/' + params.containers.hmftools_linx }"
 
     input:
     tuple val(meta), path(purple_sv_vcf), path(purple_sv_vcf_tbi), path(purple_dir)

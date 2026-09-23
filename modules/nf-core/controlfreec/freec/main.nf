@@ -4,8 +4,8 @@ process CONTROLFREEC_FREEC {
 
     // conda "bioconda::control-freec=11.6"
     container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
-        'https://depot.galaxyproject.org/singularity/control-freec:11.6--h1b792b2_1':
-        'biocontainers/control-freec:11.6--h1b792b2_1' }"
+        'https://depot.galaxyproject.org/singularity/' + params.containers.control_freec :
+        'biocontainers/' + params.containers.control_freec }"
 
     input:
     tuple val(meta), path(mpileup_normal), path(mpileup_tumor), path(cpn_normal), path(cpn_tumor), path(minipileup_normal), path(minipileup_tumor)

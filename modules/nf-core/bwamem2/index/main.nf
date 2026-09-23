@@ -4,8 +4,8 @@ process BWAMEM2_INDEX {
 
     // conda "bioconda::bwa-mem2=2.2.1"
     container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
-        'https://depot.galaxyproject.org/singularity/bwa-mem2:2.2.1--he513fc3_0' :
-        'biocontainers/bwa-mem2:2.2.1--he513fc3_0' }"
+        'https://depot.galaxyproject.org/singularity/' + params.containers.bwa_mem2 :
+        'biocontainers/' + params.containers.bwa_mem2 }"
 
     input:
     tuple val(meta), path(fasta)

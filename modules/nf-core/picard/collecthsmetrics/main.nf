@@ -4,8 +4,8 @@ process PICARD_COLLECTHSMETRICS {
 
     // conda "bioconda::picard=3.0.0"
     container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
-        'https://depot.galaxyproject.org/singularity/picard:3.0.0--hdfd78af_1' :
-        'biocontainers/picard:3.0.0--hdfd78af_1' }"
+        'https://depot.galaxyproject.org/singularity/' + params.containers.picard :
+        'biocontainers/' + params.containers.picard }"
 
     input:
     tuple val(meta), path(bam), path(bai), path(bait_intervals), path(target_intervals)
