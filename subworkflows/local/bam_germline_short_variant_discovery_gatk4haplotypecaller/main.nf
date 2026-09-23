@@ -4,6 +4,7 @@
 // Include nf-core modules
 include { GATK4_HAPLOTYPECALLER } from '../../../modules/nf-core/gatk4/haplotypecaller/main'
 include { GATK4_MERGEVCFS as GATK4_MERGEVCFS_GENOTYPEGVCFS} from '../../../modules/nf-core/gatk4/mergevcfs/main'
+include { GATK4_MERGEVCFS as GATK4_MERGEVCFS_GVCF } from '../../../modules/nf-core/gatk4/mergevcfs/main'
 include { GATK4_COMBINEGVCFS } from '../../../modules/nf-core/gatk4/combinegvcfs/main'                                                
 include { GATK4_GENOTYPEGVCFS } from '../../../modules/nf-core/gatk4/genotypegvcfs/main'                                              
 include { GATK4_GENOMICSDBIMPORT } from '../../../modules/nf-core/gatk4/genomicsdbimport/main'
@@ -49,6 +50,27 @@ workflow BAM_GERMLINE_SHORT_VARIANT_DISCOVERY_GATK4HAPLOTYPECALLER {
 
     GATK4_HAPLOTYPECALLER( ch_bam_interval, fasta, fai, dict, dbsnp, dbsnp_tbi )
     ch_versions = ch_versions.mix( GATK4_HAPLOTYPECALLER.out.versions )  
+
+    // One genome-wide gVCF per sample, published to <out_dir>/gvcf. Pass 2 (joint genotyping) starts from these.
+    // HaplotypeCaller runs per interval shard, so the shard gVCFs of a sample are merged back together.
+    ch_sample_gvcf = channel.empty()
+    ch_sample_gvcf_tbi = channel.empty()
+    if ( params.bam_germline_short_variant_discovery.publish_gvcf ) {
+      ch_shard_gvcfs = GATK4_HAPLOTYPECALLER.out.vcf
+        .map{ meta, gvcf ->
+          [ meta.id.replaceAll(/\.\d+$/, ""), meta, gvcf ]
+        }
+        .groupTuple()
+        .map{ _key, metas, gvcfs ->
+          [ [ id: metas[0].sample, sample: metas[0].sample, run_id: metas[0].run_id, calling_type: "germline", short_variant_caller: "gatk4haplotypecaller" ], gvcfs ]
+        }
+
+      GATK4_MERGEVCFS_GVCF( ch_shard_gvcfs, ch_dict )
+      ch_versions = ch_versions.mix( GATK4_MERGEVCFS_GVCF.out.versions )
+
+      ch_sample_gvcf = GATK4_MERGEVCFS_GVCF.out.vcf
+      ch_sample_gvcf_tbi = GATK4_MERGEVCFS_GVCF.out.tbi
+    }
 
     // IF ONE MAPPER AND MARKDUP
     ch_genomicsdbimport = GATK4_HAPLOTYPECALLER.out.vcf
@@ -149,6 +171,8 @@ workflow BAM_GERMLINE_SHORT_VARIANT_DISCOVERY_GATK4HAPLOTYPECALLER {
   emit:
     vcf = ch_vcf // channel: [ meta, vcf ] 
     tbi = ch_tbi // channel: [ meta, tbi ]
+    gvcf = ch_sample_gvcf // channel: [ meta, gvcf ]  one genome-wide gVCF per sample (params...publish_gvcf)
+    gvcf_tbi = ch_sample_gvcf_tbi // channel: [ meta, tbi ]
     versions = ch_versions // channel: [ versions.yml ]
 }
 

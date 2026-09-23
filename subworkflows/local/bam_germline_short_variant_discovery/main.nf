@@ -17,6 +17,8 @@ workflow BAM_GERMLINE_SHORT_VARIANT_DISCOVERY {
      ch_versions = Channel.empty()
      ch_germline_vcfs = Channel.empty()
      ch_germline_tbi = Channel.empty()
+     ch_germline_gvcf = Channel.empty()
+     ch_germline_gvcf_tbi = Channel.empty()
 
     def tool = params.bam_germline_short_variant_discovery.tool.toLowerCase()
 
@@ -46,6 +48,8 @@ workflow BAM_GERMLINE_SHORT_VARIANT_DISCOVERY {
 
       ch_germline_vcfs = ch_germline_vcfs.mix( BAM_GERMLINE_SHORT_VARIANT_DISCOVERY_GATK4HAPLOTYPECALLER.out.vcf )
       ch_germline_tbi = ch_germline_tbi.mix( BAM_GERMLINE_SHORT_VARIANT_DISCOVERY_GATK4HAPLOTYPECALLER.out.tbi )
+      ch_germline_gvcf = ch_germline_gvcf.mix( BAM_GERMLINE_SHORT_VARIANT_DISCOVERY_GATK4HAPLOTYPECALLER.out.gvcf )
+      ch_germline_gvcf_tbi = ch_germline_gvcf_tbi.mix( BAM_GERMLINE_SHORT_VARIANT_DISCOVERY_GATK4HAPLOTYPECALLER.out.gvcf_tbi )
     }
 
     else {
@@ -55,5 +59,7 @@ workflow BAM_GERMLINE_SHORT_VARIANT_DISCOVERY {
   emit:
     vcf = ch_germline_vcfs // channel: [ meta, vcf ]
     tbi = ch_germline_tbi // channel: [ meta, tbi ]
+    gvcf = ch_germline_gvcf // channel: [ meta, gvcf ]
+    gvcf_tbi = ch_germline_gvcf_tbi // channel: [ meta, tbi ]
     versions = ch_versions // channel: [ versions.yml ]
 }
