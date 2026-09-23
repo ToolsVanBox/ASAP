@@ -5,9 +5,6 @@
 include { BAM_GERMLINE_SHORT_VARIANT_DISCOVERY_GATK4HAPLOTYPECALLER } from '../../../subworkflows/local/bam_germline_short_variant_discovery_gatk4haplotypecaller/main'
 include { BAM_BASE_RECALIBRATION_GATK4 } from '../../../subworkflows/local/bam_base_recalibration_gatk4/main'
 
-// Include nf-core modules
-include { GATK4_SPLITINTERVALS } from '../../../modules/nf-core/gatk4/splitintervals/main'
-
 workflow BAM_GERMLINE_SHORT_VARIANT_DISCOVERY {
   take:
     ch_bam_bai  // channel: [ meta, path(bam), path(bai) ]
@@ -38,12 +35,9 @@ workflow BAM_GERMLINE_SHORT_VARIANT_DISCOVERY {
       BAM_BASE_RECALIBRATION_GATK4( ch_bam_bai_interval, ch_fasta, ch_fai, ch_dict )
       ch_versions = ch_versions.mix( BAM_BASE_RECALIBRATION_GATK4.out.versions )
 
-      ch_bam_bai_interval_bqsr = BAM_BASE_RECALIBRATION_GATK4.out.bam
-        .join( BAM_BASE_RECALIBRATION_GATK4.out.bai )
-        .combine( ch_intervals )
-        .map{ meta, bam, bai, meta2, interval_file ->
-            meta = meta + [ interval: meta2.id ]
-            meta.id = meta.id+".germline.gatk4haplotypecaller."+meta2.id
+      // one recalibrated BAM per interval shard, straight into HaplotypeCaller (no merge + re-scatter)
+      ch_bam_bai_interval_bqsr = BAM_BASE_RECALIBRATION_GATK4.out.bam_bai_interval
+        .map{ meta, bam, bai, interval_file ->
             [ meta, bam, bai, interval_file, [] ]
           }
 

@@ -4,7 +4,6 @@
 // Include nf-core modules
 include { GATK4_HAPLOTYPECALLER } from '../../../modules/nf-core/gatk4/haplotypecaller/main'
 include { GATK4_MERGEVCFS as GATK4_MERGEVCFS_GENOTYPEGVCFS} from '../../../modules/nf-core/gatk4/mergevcfs/main'
-include { GATK4_MERGEVCFS as GATK4_MERGEVCFS_VQSR } from '../../../modules/nf-core/gatk4/mergevcfs/main'
 include { GATK4_COMBINEGVCFS } from '../../../modules/nf-core/gatk4/combinegvcfs/main'                                                
 include { GATK4_GENOTYPEGVCFS } from '../../../modules/nf-core/gatk4/genotypegvcfs/main'                                              
 include { GATK4_GENOMICSDBIMPORT } from '../../../modules/nf-core/gatk4/genomicsdbimport/main'
@@ -33,17 +32,19 @@ workflow BAM_GERMLINE_SHORT_VARIANT_DISCOVERY_GATK4HAPLOTYPECALLER {
     def dbsnp = []
     def dbsnp_tbi = []
 
+    // dbSNP is passed to HaplotypeCaller and GenotypeGVCFs so that rsIDs end up in the VCF; PTATO's germline
+    // extraction relies on them. A missing VCF or index is an error (this used to warn and carry on, and
+    // the `|` test only caught the case where BOTH were missing).
+    if ( params.genomes[params.genome].dbsnp.isEmpty() ) {
+      println ">>> WARNING: params.genomes.${params.genome}.dbsnp is empty: no dbSNP will be used, so the VCF will have no rsIDs"
+    }
     params.genomes[params.genome].dbsnp.each { dbsnp_file ->
       def dbsnp_tbi_file = dbsnp_file+".tbi"
-      def file_exists = file(dbsnp_file).exists()
-      def tbi_exists = file(dbsnp_tbi_file).exists()
-      if (! (file_exists | tbi_exists) ) {
-        println ">>> WARNING: DBSNP file ${dbsnp_file} and/or ${dbsnp_tbi_file} does not exist and will not be included"
+      if ( !file(dbsnp_file).exists() || !file(dbsnp_tbi_file).exists() ) {
+        error "dbSNP file ${dbsnp_file} and/or its index ${dbsnp_tbi_file} does not exist (params.genomes.${params.genome}.dbsnp)"
       }
-      else {
-        dbsnp.add( dbsnp_file )
-        dbsnp_tbi.add( dbsnp_tbi_file )
-      }
+      dbsnp.add( dbsnp_file )
+      dbsnp_tbi.add( dbsnp_tbi_file )
     }
 
     GATK4_HAPLOTYPECALLER( ch_bam_interval, fasta, fai, dict, dbsnp, dbsnp_tbi )
@@ -84,97 +85,66 @@ workflow BAM_GERMLINE_SHORT_VARIANT_DISCOVERY_GATK4HAPLOTYPECALLER {
     GATK4_MERGEVCFS_GENOTYPEGVCFS( ch_mergevcfs_genotypegvcfs, ch_dict )
     ch_versions = ch_versions.mix( GATK4_MERGEVCFS_GENOTYPEGVCFS.out.versions )
     
-    known_indels = []
-    known_indels_tbi = []
-    known_indels_labels = []
-
-    known_snps = []
-    known_snps_tbi = []
-    known_snps_labels = []
-
-    ch_resources_snp = channel.fromList(params.genomes[params.genome].known_vsqr_snp)
-    .multiMap { name, label, vcf_path ->
-        vcfs:   file(vcf_path)
-        tbis:   file("${vcf_path}.tbi")
-        labels: "--resource:${name},${label} ${vcf_path}"
-    }
-
-    known_snps   = ch_resources_snp.vcfs.toList()
-    known_snps_tbi   = ch_resources_snp.tbis.toList()
-    known_snps_labels = ch_resources_snp.labels.toList()
-
-    ch_resources_indel = channel.fromList(params.genomes[params.genome].known_vsqr_indel)
-    .multiMap { name, label, vcf_path ->
-        vcfs:   file(vcf_path)
-        tbis:   file("${vcf_path}.tbi")
-        labels: "--resource:${name},${label} ${vcf_path}"
-    }
-
-    known_indels   = ch_resources_indel.vcfs.toList()
-    known_indels_tbi   = ch_resources_indel.tbis.toList()
-    known_indels_labels = ch_resources_indel.labels.toList()
-
-    /*for ( known_site_file in params.genomes[params.genome].known_sites ) {
-      def known_site_tbi_file = known_site_file+".tbi"
-      def file_exists = file(known_site_file).exists()
-      def tbi_exists = file(known_site_tbi_file).exists()
-      if (! (file_exists | tbi_exists) ) {
-        println ">>> WARNING: Known sites file ${known_site_tbi_file} and/or ${known_site_tbi_file} does not exist and will not be included"
+    if ( params.bam_germline_short_variant_discovery.vqsr ) {
+      // VQSR training resources
+      ch_resources_snp = channel.fromList(params.genomes[params.genome].known_vsqr_snp)
+      .multiMap { name, label, vcf_path ->
+          vcfs:   file(vcf_path)
+          tbis:   file("${vcf_path}.tbi")
+          labels: "--resource:${name},${label} ${vcf_path}"
       }
-      else {
-        if ( known_site_file =~/indels/ ) {
-          known_indels.add( known_site_file )
-          known_indels_tbi.add( known_site_tbi_file )
-          resource = file(known_site_file).getSimpleName()
-          label = "--resource:${resource},${params.bam_germline_short_variant_discovery_haplotypecaller.gatk4variantrecalibrator_label} ${known_site_file}"
-          known_indels_labels.add( label )
-        }
-        if ( known_site_file =~/snps/ ) {
-          known_snps.add( known_site_file )
-          known_snps_tbi.add( known_site_tbi_file )
-          resource = file(known_site_file).getSimpleName()
-          label = "--resource:${resource},${params.bam_germline_short_variant_discovery_haplotypecaller.gatk4variantrecalibrator_label} ${known_site_file}"
-          known_snps_labels.add( label )
-        }  
+
+      known_snps   = ch_resources_snp.vcfs.toList()
+      known_snps_tbi   = ch_resources_snp.tbis.toList()
+      known_snps_labels = ch_resources_snp.labels.toList()
+
+      ch_resources_indel = channel.fromList(params.genomes[params.genome].known_vsqr_indel)
+      .multiMap { name, label, vcf_path ->
+          vcfs:   file(vcf_path)
+          tbis:   file("${vcf_path}.tbi")
+          labels: "--resource:${name},${label} ${vcf_path}"
       }
+
+      known_indels   = ch_resources_indel.vcfs.toList()
+      known_indels_tbi   = ch_resources_indel.tbis.toList()
+      known_indels_labels = ch_resources_indel.labels.toList()
+
+      ch_vqsr = GATK4_MERGEVCFS_GENOTYPEGVCFS.out.vcf
+        .join( GATK4_MERGEVCFS_GENOTYPEGVCFS.out.tbi )
+
+      GATK4_VARIANTRECALIBRATOR_INDEL( ch_vqsr, known_indels, known_indels_tbi, known_indels_labels, fasta, fai, dict )
+      ch_versions = ch_versions.mix( GATK4_VARIANTRECALIBRATOR_INDEL.out.versions )
+
+      GATK4_VARIANTRECALIBRATOR_SNP( ch_vqsr, known_snps, known_snps_tbi, known_snps_labels, fasta, fai, dict )
+      ch_versions = ch_versions.mix( GATK4_VARIANTRECALIBRATOR_SNP.out.versions )
+
+      ch_applyvqsr_snp = ch_vqsr
+        .join( GATK4_VARIANTRECALIBRATOR_SNP.out.recal )
+        .join( GATK4_VARIANTRECALIBRATOR_SNP.out.idx )
+        .join( GATK4_VARIANTRECALIBRATOR_SNP.out.tranches )
+
+      GATK4_APPLYVQSR_SNP( ch_applyvqsr_snp, fasta, fai, dict )
+      ch_versions = ch_versions.mix( GATK4_APPLYVQSR_SNP.out.versions )
+
+      ch_applyvqsr_indel = GATK4_APPLYVQSR_SNP.out.vcf
+        .join( GATK4_APPLYVQSR_SNP.out.tbi )
+        .join( GATK4_VARIANTRECALIBRATOR_INDEL.out.recal )
+        .join( GATK4_VARIANTRECALIBRATOR_INDEL.out.idx )
+        .join( GATK4_VARIANTRECALIBRATOR_INDEL.out.tranches )
+
+      GATK4_APPLYVQSR_INDEL( ch_applyvqsr_indel, fasta, fai, dict )
+      ch_versions = ch_versions.mix( GATK4_APPLYVQSR_INDEL.out.versions )
+
+      // VQSR runs on the run-level merged VCF, so its output is already a single VCF per run
+      // (the former GATK4_MERGEVCFS_VQSR only re-merged that one file)
+      ch_vcf = ch_vcf.mix( GATK4_APPLYVQSR_INDEL.out.vcf )
+      ch_tbi = ch_tbi.mix( GATK4_APPLYVQSR_INDEL.out.tbi )
     }
-    */
-
-    ch_vqsr = GATK4_MERGEVCFS_GENOTYPEGVCFS.out.vcf
-      .join( GATK4_MERGEVCFS_GENOTYPEGVCFS.out.tbi )
-    
-    GATK4_VARIANTRECALIBRATOR_INDEL( ch_vqsr, known_indels, known_indels_tbi, known_indels_labels, fasta, fai, dict )
-    ch_versions = ch_versions.mix( GATK4_VARIANTRECALIBRATOR_INDEL.out.versions )
-
-    GATK4_VARIANTRECALIBRATOR_SNP( ch_vqsr, known_snps, known_snps_tbi, known_snps_labels, fasta, fai, dict )
-    ch_versions = ch_versions.mix( GATK4_VARIANTRECALIBRATOR_SNP.out.versions )
-
-
-    ch_applyvqsr_snp = ch_vqsr
-      .join( GATK4_VARIANTRECALIBRATOR_SNP.out.recal )
-      .join( GATK4_VARIANTRECALIBRATOR_SNP.out.idx )
-      .join( GATK4_VARIANTRECALIBRATOR_SNP.out.tranches )
-
-    GATK4_APPLYVQSR_SNP( ch_applyvqsr_snp, fasta, fai, dict )
-    ch_versions = ch_versions.mix( GATK4_APPLYVQSR_SNP.out.versions )
-
-    ch_applyvqsr_indel = GATK4_APPLYVQSR_SNP.out.vcf
-      .join( GATK4_APPLYVQSR_SNP.out.tbi )
-      .join( GATK4_VARIANTRECALIBRATOR_INDEL.out.recal )
-      .join( GATK4_VARIANTRECALIBRATOR_INDEL.out.idx )
-      .join( GATK4_VARIANTRECALIBRATOR_INDEL.out.tranches )
-    
-    GATK4_APPLYVQSR_INDEL( ch_applyvqsr_indel, fasta, fai, dict )
-    ch_versions = ch_versions.mix( GATK4_APPLYVQSR_INDEL.out.versions )
-
-    ch_merge_vqsr = GATK4_APPLYVQSR_INDEL.out.vcf
-      .groupTuple()
-
-    GATK4_MERGEVCFS_VQSR( ch_merge_vqsr, ch_dict )
-    ch_versions = ch_versions.mix( GATK4_MERGEVCFS_VQSR.out.versions )  
-
-    ch_vcf = ch_vcf.mix( GATK4_MERGEVCFS_VQSR.out.vcf )
-    ch_tbi = ch_tbi.mix( GATK4_MERGEVCFS_VQSR.out.tbi )
+    else {
+      // VQSR switched off: the run-level genotyped VCF goes on unrecalibrated
+      ch_vcf = ch_vcf.mix( GATK4_MERGEVCFS_GENOTYPEGVCFS.out.vcf )
+      ch_tbi = ch_tbi.mix( GATK4_MERGEVCFS_GENOTYPEGVCFS.out.tbi )
+    }
 
   emit:
     vcf = ch_vcf // channel: [ meta, vcf ] 

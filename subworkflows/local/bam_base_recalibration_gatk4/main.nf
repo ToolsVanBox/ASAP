@@ -1,9 +1,15 @@
 //
-// BAM GERMLINE SHORT VARIANT DISCOVERY WITH GATK4
+// BAM BASE RECALIBRATION (BQSR) WITH GATK4
+//
+// BaseRecalibrator runs per interval shard (scatter); the per-shard tables are gathered into ONE
+// table per sample (GatherBQSRReports) and that single table is applied to every shard
+// (ApplyBQSR). The recalibrated shard BAMs go straight to the caller - no merge and re-scatter.
+// A merged genome-wide BQSR BAM is only produced when params.publish_bqsr_bam is set (debugging).
 
 // Include nf-core modules
-include { GATK4_BASERECALIBRATOR } from '../../../modules/nf-core/gatk4/baserecalibrator/main'                                                                      
-include { GATK4_APPLYBQSR } from '../../../modules/nf-core/gatk4/applybqsr/main'                                                                                                     
+include { GATK4_BASERECALIBRATOR } from '../../../modules/nf-core/gatk4/baserecalibrator/main'
+include { GATK4_GATHERBQSRREPORTS } from '../../../modules/nf-core/gatk4/gatherbqsrreports/main'
+include { GATK4_APPLYBQSR } from '../../../modules/nf-core/gatk4/applybqsr/main'
 
 // Include local subworkflows
 include { BAM_MERGE } from '../../../subworkflows/local/bam_merge/main.nf'
@@ -29,51 +35,82 @@ workflow BAM_BASE_RECALIBRATION_GATK4 {
 
     params.genomes[params.genome].known_sites_bsqr.each { known_site_file ->
       def known_site_tbi_file = known_site_file+".tbi"
-      def file_exists = file(known_site_file).exists()
-      def tbi_exists = file(known_site_tbi_file).exists()
-      if (! (file_exists | tbi_exists) ) {
-        println ">>> WARNING: Known sites file ${known_site_tbi_file} and/or ${known_site_tbi_file} does not exist and will not be included"
+      // a known-sites VCF without its index (or the reverse) used to be kept and fail later, or be
+      // dropped silently; recalibrating without the requested known sites is not acceptable either
+      if ( !file(known_site_file).exists() || !file(known_site_tbi_file).exists() ) {
+        error "BQSR known-sites file ${known_site_file} and/or its index ${known_site_tbi_file} does not exist (params.genomes.${params.genome}.known_sites_bsqr)"
       }
-      else {
-        known_sites.add( known_site_file )
-        known_sites_tbi.add( known_site_tbi_file )
-      }
+      known_sites.add( known_site_file )
+      known_sites_tbi.add( known_site_tbi_file )
     }
-      
-    GATK4_BASERECALIBRATOR( ch_bam_interval, fasta, fai, dict, known_sites, known_sites_tbi )
-    ch_versions = ch_versions.mix( GATK4_BASERECALIBRATOR.out.versions )  
 
-    bqsr_table = GATK4_BASERECALIBRATOR.out.table
-    ch_bam_interval_bqsrtable = ch_bam_interval.join( bqsr_table )
-      .map{ meta, bam, bai, interval, bqsrtable -> 
-        meta = meta + [ bqsr: "gatk" ]
-        meta.id = meta.id+".bqsr"
-        [ meta, bam, bai, bqsrtable, interval ]
+    // 1. per-shard tables
+    GATK4_BASERECALIBRATOR( ch_bam_interval, fasta, fai, dict, known_sites, known_sites_tbi )
+    ch_versions = ch_versions.mix( GATK4_BASERECALIBRATOR.out.versions )
+
+    // 2. one table per sample. Shard ids are "<sample...>.<shard number>"
+    ch_shard_tables = GATK4_BASERECALIBRATOR.out.table
+      .map{ meta, table ->
+        [ meta.id.replaceAll(/\.\d+$/, ""), table ]
+      }
+      .groupTuple()
+      .map{ sample_key, tables ->
+        [ [ id: sample_key ], tables ]
+      }
+
+    GATK4_GATHERBQSRREPORTS( ch_shard_tables )
+    ch_versions = ch_versions.mix( GATK4_GATHERBQSRREPORTS.out.versions )
+
+    ch_sample_table = GATK4_GATHERBQSRREPORTS.out.table
+      .map{ meta, table ->
+        [ meta.id, table ]
+      }
+
+    // 3. apply the sample's single table to each of its shards
+    ch_bam_interval_bqsrtable = ch_bam_interval
+      .map{ meta, bam, bai, interval ->
+        [ meta.id.replaceAll(/\.\d+$/, ""), meta, bam, bai, interval ]
+      }
+      .combine( ch_sample_table, by: 0 )
+      .map{ _sample_key, meta, bam, bai, interval, table ->
+        [ meta + [ bqsr: "gatk", id: meta.id+".bqsr" ], bam, bai, table, interval ]
       }
 
     GATK4_APPLYBQSR( ch_bam_interval_bqsrtable, fasta, fai, dict )
-    ch_versions = ch_versions.mix( GATK4_APPLYBQSR.out.versions )  
+    ch_versions = ch_versions.mix( GATK4_APPLYBQSR.out.versions )
 
-    ch_bqsr_interval_bams = GATK4_APPLYBQSR.out.bam
-      .map{ meta, bam -> 
-        meta = meta - meta.subMap("interval")
-        meta.id = meta.id.replaceAll(/.\d+.bqsr$/,".bqsr")
-        [ meta, bam ]
+    // recalibrated shard BAMs with their interval, in the shard's original id
+    ch_shard_intervals = ch_bam_interval_bqsrtable
+      .map{ meta, _bam, _bai, _table, interval ->
+        [ meta, interval ]
       }
-      .groupTuple()
 
+    ch_bam_bai_interval = GATK4_APPLYBQSR.out.bam
+      .join( GATK4_APPLYBQSR.out.bai )
+      .join( ch_shard_intervals )
+      .map{ meta, bam, bai, interval ->
+        [ meta + [ id: meta.id.replaceAll(/\.bqsr$/, "") ], bam, bai, interval ]
+      }
 
-    BAM_MERGE( ch_bqsr_interval_bams, ch_fasta, ch_fai )
-    ch_versions = ch_versions.mix( BAM_MERGE.out.versions )  
+    // optional: merged genome-wide BQSR BAM, not used downstream (see params.publish_bqsr_bam)
+    if ( params.publish_bqsr_bam ) {
+      ch_bqsr_interval_bams = GATK4_APPLYBQSR.out.bam
+        .map{ meta, bam ->
+          [ meta - meta.subMap("interval") + [ id: meta.id.replaceAll(/\.\d+\.bqsr$/, ".bqsr") ], bam ]
+        }
+        .groupTuple()
 
-    ch_bqsr_bam = ch_bqsr_bam.mix( BAM_MERGE.out.bam )
-    ch_bqsr_bai = ch_bqsr_bai.mix( BAM_MERGE.out.bai )
+      BAM_MERGE( ch_bqsr_interval_bams, ch_fasta, ch_fai )
+      ch_versions = ch_versions.mix( BAM_MERGE.out.versions )
+
+      ch_bqsr_bam = ch_bqsr_bam.mix( BAM_MERGE.out.bam )
+      ch_bqsr_bai = ch_bqsr_bai.mix( BAM_MERGE.out.bai )
+    }
 
   emit:
-    bam = ch_bqsr_bam  // channel: [ meta, bam ]
+    bam_bai_interval = ch_bam_bai_interval  // channel: [ meta, bam, bai, interval ] (one recalibrated BAM per shard)
+    bam = ch_bqsr_bam  // channel: [ meta, bam ]  merged BQSR BAM, only when params.publish_bqsr_bam
     bai = ch_bqsr_bai  // channel: [ meta, bai ]
     versions = ch_versions // channel: [ versions.yml ]
 
 }
-
-
