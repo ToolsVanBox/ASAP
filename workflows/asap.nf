@@ -47,6 +47,7 @@ workflow ASAP {
             bam:   it[0].data_type == "bam"
             fastq: it[0].data_type == "fastq"
             cram: it[0].data_type == "cram"
+            gvcf: it[0].data_type == "gvcf"
         }
 
     // Create empty channels
@@ -361,7 +362,7 @@ def parseSampleSheet( ch_csv ) {
     }
 
     ch_csv
-        .map{ meta, fastq_1, fastq_2, bam, bai, cram, crai, sample_type, platform ->
+        .map{ meta, fastq_1, fastq_2, bam, bai, cram, crai, gvcf, gvcf_tbi, sample_type, platform ->
             meta = meta + [ run_id: run_id, sample_type: sample_type ]
             if ( fastq_1 && fastq_2 ) {
                 // Map per lane OLD WAY
@@ -393,8 +394,15 @@ def parseSampleSheet( ch_csv ) {
                 return [ meta, cram, crai ]
             }
 
+            // gVCF as input: pass 2 (joint genotyping). One row per gVCF; leave a sample out to exclude it.
+            if ( gvcf ) {
+                meta = meta + [ id: meta.sample ]
+                meta = meta + [ data_type: "gvcf" ]
+                return [ meta, gvcf, gvcf_tbi ]
+            }
+
             // ToDo: Add statement makes sure that you don't have a combination that doesn't make sense: fastq + bam + cram within one row, for example 
-            
+            error "Samplesheet row for sample '${meta.sample}' has no input data: give fastq_1 + fastq_2, bam + bai, cram + crai or gvcf + gvcf_tbi"
         }
 }
 

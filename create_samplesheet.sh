@@ -12,9 +12,8 @@
 # Also fixes a real gap: the old gcloud-based scripts never emitted the cram/crai columns the
 # local script did - this version handles fastq/bam/cram uniformly regardless of source.
 #
-# gVCF as a 4th input type (samplesheet.csv item 2 / ASAP_pass2_gvcf_samplesheet_design.md) is not
-# yet added here - that lands with the pass-2 redesign (Phase 5), once the pipeline itself
-# understands a gvcf/gvcf_tbi column pair.
+# gVCF (*.g.vcf.gz + .tbi) is a 4th input type (pass 2 / joint genotyping): one row per gVCF, with the
+# gvcf / gvcf_tbi columns filled in.
 #
 # Usage:
 #   create_samplesheet.sh [-s|--sample PATTERN] FOLDER
@@ -25,7 +24,7 @@
 #             Only include files whose path matches PATTERN (a plain grep -P pattern, e.g. a
 #             sample ID prefix). Without it, every file found under FOLDER is included.
 #
-# Output: a samplesheet.csv-shaped CSV on stdout - sample,fastq_1,fastq_2,bam,bai,cram,crai,sample_type
+# Output: a samplesheet.csv-shaped CSV on stdout - sample,fastq_1,fastq_2,bam,bai,cram,crai,gvcf,gvcf_tbi,sample_type
 # (redirect to a file, review it, then point params.input at it).
 
 set -eo pipefail
@@ -93,14 +92,14 @@ file_exists() {
     fi
 }
 
-echo "sample,fastq_1,fastq_2,bam,bai,cram,crai,sample_type"
+echo "sample,fastq_1,fastq_2,bam,bai,cram,crai,gvcf,gvcf_tbi,sample_type"
 
 # --- FASTQ pairs ---
 R1_FASTQS=$( { list_files "*_1.f*q.gz" "_1\.f.*q\.gz$"; list_files "*_R1_*.f*q.gz" "_R1_.*\.f.*q\.gz$"; list_files "*_R1.f*q.gz" "_R1\.f.*q\.gz$"; } | sed '/^$/d')
 
 while IFS= read -r FASTQ_1; do
     [[ -z "${FASTQ_1}" ]] && continue
-    BAM=""; BAI=""; CRAM=""; CRAI=""
+    BAM=""; BAI=""; CRAM=""; CRAI=""; GVCF=""; GVCF_TBI=""
     SAMPLE=$(basename "${FASTQ_1}" | cut -f1 -d'_' | cut -f1 -d'.')
     FASTQ_2=""
     if [[ "${FASTQ_1}" == *"_R1_"* ]]; then
@@ -111,7 +110,7 @@ while IFS= read -r FASTQ_1; do
         FASTQ_2=${FASTQ_1/_R1.f/_R2.f}
     fi
     if [[ -n "${FASTQ_2}" ]] && file_exists "${FASTQ_2}"; then
-        echo "${SAMPLE},${FASTQ_1},${FASTQ_2},${BAM},${BAI},${CRAM},${CRAI},${SAMPLE_TYPE}"
+        echo "${SAMPLE},${FASTQ_1},${FASTQ_2},${BAM},${BAI},${CRAM},${CRAI},${GVCF},${GVCF_TBI},${SAMPLE_TYPE}"
     else
         echo "NO PAIRED FASTQ FILES FOUND FOR ${SAMPLE}" >&2
     fi
@@ -120,7 +119,7 @@ done <<< "${R1_FASTQS}"
 # --- BAMs ---
 while IFS= read -r BAM; do
     [[ -z "${BAM}" ]] && continue
-    FASTQ_1=""; FASTQ_2=""; CRAM=""; CRAI=""
+    FASTQ_1=""; FASTQ_2=""; CRAM=""; CRAI=""; GVCF=""; GVCF_TBI=""
     SAMPLE=$(basename "${BAM}" | cut -f1 -d'_' | cut -f1 -d'.')
     BAI="${BAM}.bai"
     if ! file_exists "${BAI}"; then
@@ -129,13 +128,13 @@ while IFS= read -r BAM; do
     if ! file_exists "${BAI}"; then
         echo "NO BAI FILE FOUND FOR ${SAMPLE}" >&2
     fi
-    echo "${SAMPLE},${FASTQ_1},${FASTQ_2},${BAM},${BAI},${CRAM},${CRAI},${SAMPLE_TYPE}"
+    echo "${SAMPLE},${FASTQ_1},${FASTQ_2},${BAM},${BAI},${CRAM},${CRAI},${GVCF},${GVCF_TBI},${SAMPLE_TYPE}"
 done < <(list_files "*.bam" "\.bam$")
 
 # --- CRAMs ---
 while IFS= read -r CRAM; do
     [[ -z "${CRAM}" ]] && continue
-    FASTQ_1=""; FASTQ_2=""; BAM=""; BAI=""
+    FASTQ_1=""; FASTQ_2=""; BAM=""; BAI=""; GVCF=""; GVCF_TBI=""
     SAMPLE=$(basename "${CRAM}" | cut -f1 -d'_' | cut -f1 -d'.')
     CRAI="${CRAM}.crai"
     if ! file_exists "${CRAI}"; then
@@ -144,5 +143,17 @@ while IFS= read -r CRAM; do
     if ! file_exists "${CRAI}"; then
         echo "NO CRAI FILE FOUND FOR ${SAMPLE}" >&2
     fi
-    echo "${SAMPLE},${FASTQ_1},${FASTQ_2},${BAM},${BAI},${CRAM},${CRAI},${SAMPLE_TYPE}"
+    echo "${SAMPLE},${FASTQ_1},${FASTQ_2},${BAM},${BAI},${CRAM},${CRAI},${GVCF},${GVCF_TBI},${SAMPLE_TYPE}"
 done < <(list_files "*.cram" "\.cram$")
+
+# --- gVCFs ---
+while IFS= read -r GVCF; do
+    [[ -z "${GVCF}" ]] && continue
+    FASTQ_1=""; FASTQ_2=""; BAM=""; BAI=""; CRAM=""; CRAI=""
+    SAMPLE=$(basename "${GVCF}" | cut -f1 -d'_' | cut -f1 -d'.')
+    GVCF_TBI="${GVCF}.tbi"
+    if ! file_exists "${GVCF_TBI}"; then
+        echo "NO TBI FILE FOUND FOR ${SAMPLE}" >&2
+    fi
+    echo "${SAMPLE},${FASTQ_1},${FASTQ_2},${BAM},${BAI},${CRAM},${CRAI},${GVCF},${GVCF_TBI},${SAMPLE_TYPE}"
+done < <(list_files "*.g.vcf.gz" "\.g\.vcf\.gz$")
