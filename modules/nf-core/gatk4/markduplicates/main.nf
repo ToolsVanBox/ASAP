@@ -2,10 +2,10 @@ process GATK4_MARKDUPLICATES {
     tag "$meta.id"
     label 'process_medium'
 
-    // conda "bioconda::gatk4=4.4.0.0 bioconda::samtools=1.17"
+    // conda "bioconda::gatk4=4.7.0.0 bioconda::samtools=1.17"
     container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
-        'https://depot.galaxyproject.org/singularity/' + params.containers.mulled_d9e7bad0 :
-        params.artifact_registry_path + '/' + params.containers.gatk4 }"
+        'docker://broadinstitute/' + params.containers.gatk4 :
+        params.artifact_registry_path + '/' + params.containers.gatk4_registry }"
 
     input:
     tuple val(meta), path(bam)

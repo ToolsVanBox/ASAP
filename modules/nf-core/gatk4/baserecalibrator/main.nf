@@ -2,10 +2,10 @@ process GATK4_BASERECALIBRATOR {
     tag "$meta.id"
     label 'process_low'
 
-    // conda "bioconda::gatk4=4.4.0.0"
+    // conda "bioconda::gatk4=4.7.0.0"
     container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
-        'https://depot.galaxyproject.org/singularity/' + params.containers.gatk4 :
-        params.artifact_registry_path + '/' + params.containers.gatk4 }"
+        'docker://broadinstitute/' + params.containers.gatk4 :
+        params.artifact_registry_path + '/' + params.containers.gatk4_registry }"
 
     input:
     tuple val(meta), path(input), path(input_index), path(intervals)
