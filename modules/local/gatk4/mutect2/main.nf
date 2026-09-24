@@ -3,9 +3,9 @@ process GATK4_MUTECT2 {
     label 'process_medium'
 
     // conda "bioconda::gatk4=4.7.0.0"
-    container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
-        'docker://broadinstitute/' + params.containers.gatk4 :
-        params.artifact_registry_path + '/' + params.containers.gatk4_registry }"
+    container "${workflow.containerEngine in ['singularity', 'apptainer'] && !task.ext.singularity_pull_docker_container
+        ? params.containers.gatk4
+        : params.containers.gatk4_registry}"
 
     input:
     tuple val(meta), path(input), path(input_index), path(intervals)
