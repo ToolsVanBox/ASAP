@@ -59,6 +59,12 @@ workflow ASAP {
     if ( params.genomes[params.genome].containsKey('interval_list') ) {
         error "genomes.${params.genome}.interval_list no longer exists: use interval_list_discovery (scatter shards for BQSR + HaplotypeCaller), interval_list_regenotyping (stage 3, re-genotyping) and interval_list_somatic (see configs/genomic_resources.config)"
     }
+    // Resource keys renamed in v1.1.0 to fix typos (bsqr -> bqsr, vsqr -> vqsr): an old override would be ignored silently
+    def renamed_keys = [ known_sites_bsqr: 'known_sites_bqsr', known_vsqr_snp: 'known_vqsr_snp', known_vsqr_indel: 'known_vqsr_indel' ]
+        .findAll{ old_key, new_key -> params.genomes[params.genome].containsKey(old_key) }
+    if ( renamed_keys ) {
+        error "genomes.${params.genome}: renamed resource key(s) still set in this run.config: " + renamed_keys.collect{ old_key, new_key -> "${old_key} -> ${new_key}" }.join(', ')
+    }
     if ( params.run.bam_germline_short_variant_discovery && params.run.vcf_germline_regenotyping ) {
         error "params.run.bam_germline_short_variant_discovery and params.run.vcf_germline_regenotyping are both true: Discovery (BAM to VCF and gVCFs) and Re-genotyping (gVCFs to a cohort VCF at curated positions) are separate runs, each with its own run.config and samplesheet"
     }

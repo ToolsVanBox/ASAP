@@ -32,7 +32,7 @@ workflow BAM_GERMLINE_SHORT_VARIANT_DISCOVERY_GATK4HAPLOTYPECALLER {
     def dbsnp = []
     def dbsnp_tbi = []
 
-    // dbSNP is passed to HaplotypeCaller and GenotypeGVCFs so that rsIDs end up in the VCF; PTATO's germline
+    // dbSNP is passed to GenotypeGVCFs so that rsIDs end up in the VCF; PTATO's germline
     // extraction relies on them. A missing VCF or index is an error (this used to warn and carry on, and
     // the `|` test only caught the case where BOTH were missing).
     if ( params.genomes[params.genome].dbsnp.isEmpty() ) {
@@ -47,7 +47,9 @@ workflow BAM_GERMLINE_SHORT_VARIANT_DISCOVERY_GATK4HAPLOTYPECALLER {
       dbsnp_tbi.add( dbsnp_tbi_file )
     }
 
-    GATK4_HAPLOTYPECALLER( ch_bam_interval, fasta, fai, dict, dbsnp, dbsnp_tbi )
+    // No --dbsnp here: in HaplotypeCaller it only annotates the gVCF records (ID / DB) and does not affect the calls;
+    // the rsIDs in the VCF come from GenotypeGVCFs below. Keeps the (large) dbSNP file out of every per-shard HC task.
+    GATK4_HAPLOTYPECALLER( ch_bam_interval, fasta, fai, dict, [], [] )
     ch_versions = ch_versions.mix( GATK4_HAPLOTYPECALLER.out.versions )  
 
     // One genome-wide gVCF per sample, published to <out_dir>/gvcf. Re-genotyping (stage 3) starts from these.
@@ -107,7 +109,7 @@ workflow BAM_GERMLINE_SHORT_VARIANT_DISCOVERY_GATK4HAPLOTYPECALLER {
     
     if ( params.bam_germline_short_variant_discovery.vqsr ) {
       // VQSR training resources
-      ch_resources_snp = channel.fromList(params.genomes[params.genome].known_vsqr_snp)
+      ch_resources_snp = channel.fromList(params.genomes[params.genome].known_vqsr_snp)
       .multiMap { name, label, vcf_path ->
           vcfs:   file(vcf_path)
           tbis:   file("${vcf_path}.tbi")
@@ -118,7 +120,7 @@ workflow BAM_GERMLINE_SHORT_VARIANT_DISCOVERY_GATK4HAPLOTYPECALLER {
       known_snps_tbi   = ch_resources_snp.tbis.toList()
       known_snps_labels = ch_resources_snp.labels.toList()
 
-      ch_resources_indel = channel.fromList(params.genomes[params.genome].known_vsqr_indel)
+      ch_resources_indel = channel.fromList(params.genomes[params.genome].known_vqsr_indel)
       .multiMap { name, label, vcf_path ->
           vcfs:   file(vcf_path)
           tbis:   file("${vcf_path}.tbi")

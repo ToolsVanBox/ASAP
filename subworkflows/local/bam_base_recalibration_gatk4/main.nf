@@ -33,12 +33,12 @@ workflow BAM_BASE_RECALIBRATION_GATK4 {
     def known_sites = []
     def known_sites_tbi = []
 
-    params.genomes[params.genome].known_sites_bsqr.each { known_site_file ->
+    params.genomes[params.genome].known_sites_bqsr.each { known_site_file ->
       def known_site_tbi_file = known_site_file+".tbi"
       // a known-sites VCF without its index (or the reverse) used to be kept and fail later, or be
       // dropped silently; recalibrating without the requested known sites is not acceptable either
       if ( !file(known_site_file).exists() || !file(known_site_tbi_file).exists() ) {
-        error "BQSR known-sites file ${known_site_file} and/or its index ${known_site_tbi_file} does not exist (params.genomes.${params.genome}.known_sites_bsqr)"
+        error "BQSR known-sites file ${known_site_file} and/or its index ${known_site_tbi_file} does not exist (params.genomes.${params.genome}.known_sites_bqsr)"
       }
       known_sites.add( known_site_file )
       known_sites_tbi.add( known_site_tbi_file )
