@@ -1,23 +1,23 @@
 //
-// VCF GERMLINE JOINT GENOTYPING (pass 2)
+// VCF GERMLINE RE-GENOTYPING
 //
-// Joint-genotypes the per-sample gVCFs published by pass 1 (samplesheet rows with gvcf + gvcf_tbi):
-// GenomicsDBImport + GenotypeGVCFs per interval shard of the genotyping target list, then sort and merge.
-// No BQSR and no HaplotypeCaller here.
+// Stage 3 of the three-stage framework (1. Discovery, 2. Filtration [PTATO, external], 3. Re-genotyping):
+// re-genotypes the per-sample gVCFs published by Discovery (samplesheet rows with gvcf + gvcf_tbi), at a
+// small, curated list of positions, across the whole cohort: GenomicsDBImport + GenotypeGVCFs per interval
+// shard of the re-genotyping target list, then merge. No BQSR and no HaplotypeCaller here.
 //
-// The processes are aliased (..._JOINT_GENOTYPING) so that the flags below can only ever reach THIS call:
-// pass 1's GATK4_GENOTYPEGVCFS keeps its plain arguments because it is a different process name in
+// The processes are aliased (..._REGENOTYPING) so that the flags below can only ever reach THIS call:
+// Discovery's GATK4_GENOTYPEGVCFS keeps its plain arguments because it is a different process name in
 // configs/modules.config. The flags (--include-non-variant-sites, threshold 0,
 // --only-output-calls-starting-in-intervals) are only safe with a small target list; asap.nf refuses to start
-// if the genotyping interval list covers more than params.joint_genotyping.max_target_bases.
+// if the re-genotyping interval list covers more than params.regenotyping.max_target_bases.
 
 // Include nf-core modules
-include { GATK4_GENOMICSDBIMPORT as GATK4_GENOMICSDBIMPORT_JOINT_GENOTYPING } from '../../../modules/nf-core/gatk4/genomicsdbimport/main'
-include { GATK4_GENOTYPEGVCFS as GATK4_GENOTYPEGVCFS_JOINT_GENOTYPING } from '../../../modules/nf-core/gatk4/genotypegvcfs/main'
-include { BCFTOOLS_SORT as BCFTOOLS_SORT_JOINT_GENOTYPING } from '../../../modules/nf-core/bcftools/sort/main'
-include { GATK4_MERGEVCFS as GATK4_MERGEVCFS_JOINT_GENOTYPING } from '../../../modules/nf-core/gatk4/mergevcfs/main'
+include { GATK4_GENOMICSDBIMPORT as GATK4_GENOMICSDBIMPORT_REGENOTYPING } from '../../../modules/nf-core/gatk4/genomicsdbimport/main'
+include { GATK4_GENOTYPEGVCFS as GATK4_GENOTYPEGVCFS_REGENOTYPING } from '../../../modules/nf-core/gatk4/genotypegvcfs/main'
+include { GATK4_MERGEVCFS as GATK4_MERGEVCFS_REGENOTYPING } from '../../../modules/nf-core/gatk4/mergevcfs/main'
 
-workflow VCF_GERMLINE_JOINT_GENOTYPING {
+workflow VCF_GERMLINE_REGENOTYPING {
   take:
     ch_gvcf_tbi   // channel: [ val(meta), path(gvcf), path(tbi) ]   one row per sample
     ch_intervals  // channel: [ val(meta), path(interval_list) ]     scattered genotyping targets, meta.id = shard number
@@ -35,7 +35,7 @@ workflow VCF_GERMLINE_JOINT_GENOTYPING {
     def dbsnp = []
     def dbsnp_tbi = []
 
-    // dbSNP (rsIDs in the VCF, used by PTATO); a missing VCF or index is an error, as in pass 1
+    // dbSNP (rsIDs in the VCF, used by PTATO); a missing VCF or index is an error, as in Discovery
     if ( params.genomes[params.genome].dbsnp.isEmpty() ) {
       println ">>> WARNING: params.genomes.${params.genome}.dbsnp is empty: no dbSNP will be used, so the VCF will have no rsIDs"
     }
@@ -59,8 +59,8 @@ workflow VCF_GERMLINE_JOINT_GENOTYPING {
         [ [ id: "${run_id}.${meta2.id}", run_id: run_id, interval: meta2.id ], gvcfs, tbis, interval_file, [], [] ]
       }
 
-    GATK4_GENOMICSDBIMPORT_JOINT_GENOTYPING( ch_genomicsdbimport, false, false, false )
-    ch_versions = ch_versions.mix( GATK4_GENOMICSDBIMPORT_JOINT_GENOTYPING.out.versions )
+    GATK4_GENOMICSDBIMPORT_REGENOTYPING( ch_genomicsdbimport, false, false, false )
+    ch_versions = ch_versions.mix( GATK4_GENOMICSDBIMPORT_REGENOTYPING.out.versions )
 
     // GenotypeGVCFs gets the same shard as -L (needed by --only-output-calls-starting-in-intervals)
     ch_shard_interval = ch_genomicsdbimport
@@ -68,30 +68,30 @@ workflow VCF_GERMLINE_JOINT_GENOTYPING {
         [ meta, interval_file ]
       }
 
-    ch_genotypegvcfs = GATK4_GENOMICSDBIMPORT_JOINT_GENOTYPING.out.genomicsdb
+    ch_genotypegvcfs = GATK4_GENOMICSDBIMPORT_REGENOTYPING.out.genomicsdb
       .join( ch_shard_interval )
       .map{ meta, genomicsdb, interval_file ->
         [ meta, genomicsdb, [], interval_file, [] ]
       }
 
-    GATK4_GENOTYPEGVCFS_JOINT_GENOTYPING( ch_genotypegvcfs, fasta, fai, dict, dbsnp, dbsnp_tbi )
-    ch_versions = ch_versions.mix( GATK4_GENOTYPEGVCFS_JOINT_GENOTYPING.out.versions )
+    GATK4_GENOTYPEGVCFS_REGENOTYPING( ch_genotypegvcfs, fasta, fai, dict, dbsnp, dbsnp_tbi )
+    ch_versions = ch_versions.mix( GATK4_GENOTYPEGVCFS_REGENOTYPING.out.versions )
 
-    BCFTOOLS_SORT_JOINT_GENOTYPING( GATK4_GENOTYPEGVCFS_JOINT_GENOTYPING.out.vcf )
-    ch_versions = ch_versions.mix( BCFTOOLS_SORT_JOINT_GENOTYPING.out.versions )
-
-    // same meta as pass 1's run-level VCF, so annotation / filtration treat it the same way
-    ch_mergevcfs = BCFTOOLS_SORT_JOINT_GENOTYPING.out.vcf
+    // GenotypeGVCFs' own per-shard output is already coordinate-sorted (confirmed by the user on real
+    // output, 2026-09-24), so the extra sort pass is removed; GATK4_MERGEVCFS (Picard MergeVcfs) still
+    // merges the sorted per-shard VCFs correctly. Same meta as the discovery run-level VCF, so
+    // annotation / filtration treat it the same way.
+    ch_mergevcfs = GATK4_GENOTYPEGVCFS_REGENOTYPING.out.vcf
       .map{ meta, vcf ->
         [ [ id: meta.run_id, calling_type: "germline", short_variant_caller: "gatk4haplotypecaller" ], vcf ]
       }
       .groupTuple()
 
-    GATK4_MERGEVCFS_JOINT_GENOTYPING( ch_mergevcfs, ch_dict )
-    ch_versions = ch_versions.mix( GATK4_MERGEVCFS_JOINT_GENOTYPING.out.versions )
+    GATK4_MERGEVCFS_REGENOTYPING( ch_mergevcfs, ch_dict )
+    ch_versions = ch_versions.mix( GATK4_MERGEVCFS_REGENOTYPING.out.versions )
 
   emit:
-    vcf = GATK4_MERGEVCFS_JOINT_GENOTYPING.out.vcf // channel: [ meta, vcf ]
-    tbi = GATK4_MERGEVCFS_JOINT_GENOTYPING.out.tbi // channel: [ meta, tbi ]
+    vcf = GATK4_MERGEVCFS_REGENOTYPING.out.vcf // channel: [ meta, vcf ]
+    tbi = GATK4_MERGEVCFS_REGENOTYPING.out.tbi // channel: [ meta, tbi ]
     versions = ch_versions // channel: [ versions.yml ]
 }
