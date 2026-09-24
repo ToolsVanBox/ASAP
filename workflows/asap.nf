@@ -45,6 +45,17 @@ include { CUSTOM_DUMPSOFTWAREVERSIONS } from '../modules/nf-core/custom/dumpsoft
 workflow ASAP {
 
     // Start-up checks for run.config files written for an earlier version
+    // A tool selector that is still a list (the old tools.config style, e.g. tool = ["GATK4spark"]) would otherwise
+    // fail later with an obscure "toLowerCase() on ArrayList" error. Selectors are single strings now.
+    def stale_tool_lists = params.findAll{ key, value -> value instanceof Map && value.containsKey('tool') && value.tool instanceof List }.keySet()
+    if ( stale_tool_lists ) {
+        error "params.${stale_tool_lists.join(', params.')}: `tool` must be a single string now (e.g. tool = \"GATK4spark\"), not a list - update this run.config (see configs/tools.config)"
+    }
+    // The gcp profile fills gcp_project / gcp_network from gcloud and the GCE metadata server without checking
+    // the exit status of those commands; an empty result would otherwise fail late and obscurely in Google Batch.
+    if ( workflow.profile.tokenize(',').contains('gcp') && ( !params.gcp_project || !params.gcp_network ) ) {
+        error "gcp profile: could not determine params.gcp_project (`gcloud config get-value project`) and/or params.gcp_network (GCE metadata server, only reachable from a GCP VM) - check gcloud login and where Nextflow is launched"
+    }
     if ( params.genomes[params.genome].containsKey('interval_list') ) {
         error "genomes.${params.genome}.interval_list no longer exists: use interval_list_discovery (scatter shards for BQSR + HaplotypeCaller), interval_list_regenotyping (stage 3, re-genotyping) and interval_list_somatic (see configs/genomic_resources.config)"
     }

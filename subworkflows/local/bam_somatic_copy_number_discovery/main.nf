@@ -30,11 +30,7 @@ workflow BAM_SOMATIC_COPY_NUMBER_DISCOVERY {
       }
     }
 
-    // NOTE: preserved as-is (item 19, behaviour-preserving) - this reads the GERMLINE tool
-    // namespace, not SOMATIC, same as the pre-existing code. Currently harmless because both
-    // list the same tool ("ControlFREEC") in tools.config, but flagged as a pre-existing bug
-    // to fix separately (not in this phase) if the two ever diverge.
-    def tool = params.bam_germline_copy_number_discovery.tool.toLowerCase()
+    def tool = params.bam_somatic_copy_number_discovery.tool.toLowerCase()
 
     if ( tool == "controlfreec" ) {
 

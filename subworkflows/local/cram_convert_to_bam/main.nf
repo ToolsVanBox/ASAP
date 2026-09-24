@@ -12,7 +12,7 @@ workflow CRAM_CONVERT_TO_BAM {
 
   main:
     ch_versions = Channel.empty()
-    ch_crams = Channel.empty()
+    ch_bams = Channel.empty()
 
     fasta = ch_fasta.map{ meta, fasta -> [ fasta ] }
     fai = ch_fai.map{ meta, fai -> [ fai ] }
