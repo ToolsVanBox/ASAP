@@ -7,7 +7,7 @@ include { fromSamplesheet } from 'plugin/nf-validation'
 include { FASTQ_QC_PRE_MAPPING } from '../subworkflows/local/fastq_qc_pre_mapping/main.nf'
 
 include { FASTQ_ALIGN } from '../subworkflows/local/fastq_align/main.nf'
-include { BAM_MERGE } from '../subworkflows/local/bam_merge/main.nf'
+include { BAM_MERGE_LANES } from '../subworkflows/local/bam_merge_lanes/main.nf'
 include { BAM_MARKDUPLICATES } from '../subworkflows/local/bam_markduplicates/main.nf'
 include { BAM_QC_POST_MAPPING } from '../subworkflows/local/bam_qc_post_mapping/main.nf'
 include { BAM_FINGERPRINT } from '../subworkflows/local/bam_fingerprint/main.nf'
@@ -40,6 +40,7 @@ include { BAM_HLA_TYPE_CALLING } from '../subworkflows/local/bam_hla_type_callin
 include { GATK4_SPLITINTERVALS as GATK4_SPLITINTERVALS_DISCOVERY } from '../modules/nf-core/gatk4/splitintervals/main'
 include { GATK4_SPLITINTERVALS as GATK4_SPLITINTERVALS_SOMATIC } from '../modules/nf-core/gatk4/splitintervals/main'
 include { GATK4_SPLITINTERVALS as GATK4_SPLITINTERVALS_REGENOTYPING } from '../modules/nf-core/gatk4/splitintervals/main'
+include { SAMTOOLS_INDEX as SAMTOOLS_INDEX_ALIGNED } from '../modules/nf-core/samtools/index/main'
 include { CUSTOM_DUMPSOFTWAREVERSIONS } from '../modules/nf-core/custom/dumpsoftwareversions/main.nf'
 
 workflow ASAP {
@@ -135,21 +136,30 @@ workflow ASAP {
         FASTQ_ALIGN( ch_input_type.fastq, ch_fasta )
         ch_versions = ch_versions.mix( FASTQ_ALIGN.out.versions )
 
-        // Create channel of bams to merge together
-        ch_bams_to_merge = FASTQ_ALIGN.out.bam
-            .map{ meta, bam ->
-                meta = meta - meta.subMap('read_group')
-                meta.id = meta.sample+"."+meta.align
-                [ meta, bam ]
+        // One BAM per FASTQ pair. Samples with a single pair pass straight through; samples with several are merged.
+        // (The merged / passed-through BAM is coordinate-sorted already: no second sort, index or stats.)
+        ch_lane_counts = ch_input_type.fastq
+            .map{ meta, _reads ->
+                meta.sample
             }
-            .groupTuple()
+            .toList()
+            .map{ samples ->
+                samples.countBy{ sample_name -> sample_name }
+            }
 
-        // MERGE BAM FILES
-        BAM_MERGE( ch_bams_to_merge, ch_fasta, ch_fai )
-        ch_versions = ch_versions.mix( BAM_MERGE.out.versions.first() )
+        BAM_MERGE_LANES( FASTQ_ALIGN.out.bam, ch_lane_counts, ch_fasta, ch_fai )
+        ch_versions = ch_versions.mix( BAM_MERGE_LANES.out.versions )
 
-        // Add non dedupped bams files to the "other" channel
-        ch_other_bam_bai = ch_other_bam_bai.mix( BAM_MERGE.out.bam.join( BAM_MERGE.out.bai ) )
+        // Add non dedupped bams files to the "other" channel. MarkDuplicates only reads the BAM, so no index is made
+        // unless MarkDuplicates is switched off and a later step needs one.
+        if ( params.run.bam_markduplicates ) {
+            ch_other_bam_bai = ch_other_bam_bai.mix( BAM_MERGE_LANES.out.bam.map{ meta, bam -> [ meta, bam, [] ] } )
+        } else {
+            SAMTOOLS_INDEX_ALIGNED( BAM_MERGE_LANES.out.bam )
+            ch_versions = ch_versions.mix( SAMTOOLS_INDEX_ALIGNED.out.versions.first() )
+
+            ch_other_bam_bai = ch_other_bam_bai.mix( BAM_MERGE_LANES.out.bam.join( SAMTOOLS_INDEX_ALIGNED.out.bai ) )
+        }
     }
     
     // MARK DUPLICATES

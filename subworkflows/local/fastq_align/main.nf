@@ -16,7 +16,6 @@ workflow FASTQ_ALIGN {
   main:
     ch_versions = Channel.empty()
     ch_align_bam = Channel.empty()
-    ch_align_bai = Channel.empty()
 
     def tool = params.fastq_align.tool.toLowerCase()
 
@@ -53,7 +52,6 @@ workflow FASTQ_ALIGN {
         ch_versions = ch_versions.mix( FASTQ_ALIGN_BWA.out.versions.first() )
 
         ch_align_bam = ch_align_bam.mix( FASTQ_ALIGN_BWA.out.bam )
-        ch_align_bai = ch_align_bam.mix( FASTQ_ALIGN_BWA.out.bai )
     }
 
     // Run BWA MEM 2
@@ -89,7 +87,6 @@ workflow FASTQ_ALIGN {
         ch_versions = ch_versions.mix( FASTQ_ALIGN_BWAMEM2.out.versions.first() )
 
         ch_align_bam = ch_align_bam.mix( FASTQ_ALIGN_BWAMEM2.out.bam )
-        ch_align_bai = ch_align_bam.mix( FASTQ_ALIGN_BWAMEM2.out.bai )
     }
 
     else {
@@ -98,7 +95,6 @@ workflow FASTQ_ALIGN {
 
     emit:
       bam = ch_align_bam // channel: [ meta, bam ]
-      bai = ch_align_bai // channel: [ meta, bai ]
       versions = ch_versions // channel: [ versions.yml ]
 
 }

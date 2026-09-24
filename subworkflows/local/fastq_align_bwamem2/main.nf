@@ -5,8 +5,7 @@
 // Include nf-core modules
 include { BWAMEM2_MEM } from '../../../modules/nf-core/bwamem2/mem/main'
 
-// Include nf-core subworkflows
-include { BAM_SORT_STATS_SAMTOOLS } from '../../../subworkflows/nf-core/bam_sort_stats_samtools/main'
+include { SAMTOOLS_SORT } from '../../../modules/nf-core/samtools/sort/main'
 
 workflow FASTQ_ALIGN_BWAMEM2 {
     take:
@@ -26,21 +25,21 @@ workflow FASTQ_ALIGN_BWAMEM2 {
         ch_versions = ch_versions.mix(BWAMEM2_MEM.out.versions.first())
 
         //
-        // Sort, index BAM file and run samtools stats, flagstat and idxstats
+        // The aligner already sorts when val_sort_bam is true (the default, params.fastq_align.bam_sort). Only sort here if it
+        // did not. No index and no samtools stats: these intermediate BAMs are merged / deduplicated next, and stats are
+        // published for the deduplicated BAM only.
         //
 
-        BAM_SORT_STATS_SAMTOOLS ( BWAMEM2_MEM.out.bam, ch_fasta )
-        ch_versions = ch_versions.mix(BAM_SORT_STATS_SAMTOOLS.out.versions)
+        ch_bam = BWAMEM2_MEM.out.bam
+        if ( !val_sort_bam ) {
+            SAMTOOLS_SORT ( BWAMEM2_MEM.out.bam )
+            ch_versions = ch_versions.mix(SAMTOOLS_SORT.out.versions)
+            ch_bam = SAMTOOLS_SORT.out.bam
+        }
 
     emit:
-        bam_orig = BWAMEM2_MEM.out.bam                  // channel: [ val(meta), path(bam) ]
+        bam_orig = BWAMEM2_MEM.out.bam   // channel: [ val(meta), path(bam) ]  as the aligner wrote it
+        bam      = ch_bam                 // channel: [ val(meta), path(bam) ]  coordinate-sorted
 
-        bam      = BAM_SORT_STATS_SAMTOOLS.out.bam      // channel: [ val(meta), path(bam) ]
-        bai      = BAM_SORT_STATS_SAMTOOLS.out.bai      // channel: [ val(meta), path(bai) ]
-        csi      = BAM_SORT_STATS_SAMTOOLS.out.csi      // channel: [ val(meta), path(csi) ]
-        stats    = BAM_SORT_STATS_SAMTOOLS.out.stats    // channel: [ val(meta), path(stats) ]
-        flagstat = BAM_SORT_STATS_SAMTOOLS.out.flagstat // channel: [ val(meta), path(flagstat) ]
-        idxstats = BAM_SORT_STATS_SAMTOOLS.out.idxstats // channel: [ val(meta), path(idxstats) ]
-
-        versions = ch_versions                          // channel: [ path(versions.yml) ]
+        versions = ch_versions         // channel: [ path(versions.yml) ]
     }
