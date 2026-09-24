@@ -55,10 +55,10 @@ workflow VCF_STRUCTURAL_VARIANT_FILTRATION_GRIDSS_PURPLE_LINX {
     def known_fusion_file = file( params.genomes[params.genome].linx_known_fusion_file, checkIfExists: true )
 
     
-    ch_viralreference_index = Channel.value( file("${params.genomes[params.genome].gridss_viralreference}/*") )
+    ch_viralreference_index = Channel.value( files("${params.genomes[params.genome].gridss_viralreference}/*") )
               .map{ viralreference_index -> [ [ id:'index' ], viralreference_index ] }
 
-    ch_bwa_index = Channel.value( file("${params.genomes[params.genome].bwa}/*") )
+    ch_bwa_index = Channel.value( files("${params.genomes[params.genome].bwa}/*") )
               .map{ bwa_index -> [ [ id:'index' ], bwa_index ] }
     
     if ( params.run.vcf_germline_structural_variant_filtration ) {

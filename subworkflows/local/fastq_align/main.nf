@@ -35,7 +35,7 @@ workflow FASTQ_ALIGN {
             .map{ idx -> [ [ id:'index' ], idx ] }
 
         } else {
-          bwa_index = Channel.value( file("${params.genomes[params.genome].bwa}/*") )
+          bwa_index = Channel.value( files("${params.genomes[params.genome].bwa}/*") )
             .map{ idx -> [ [ id:'index' ], idx ] }
         }
 
@@ -71,7 +71,7 @@ workflow FASTQ_ALIGN {
             .map{ idx -> [ [ id:'index' ], idx ] }
 
         } else {
-          bwamem2_index = Channel.value( file("${params.genomes[params.genome].bwamem2}/*") )
+          bwamem2_index = Channel.value( files("${params.genomes[params.genome].bwamem2}/*") )
             .map{ idx -> [ [ id:'index' ], idx ] }
         }
 
