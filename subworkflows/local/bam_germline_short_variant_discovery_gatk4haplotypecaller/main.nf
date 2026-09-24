@@ -8,6 +8,7 @@ include { GATK4_MERGEVCFS as GATK4_MERGEVCFS_GVCF } from '../../../modules/nf-co
 include { GATK4_COMBINEGVCFS } from '../../../modules/nf-core/gatk4/combinegvcfs/main'                                                
 include { GATK4_GENOTYPEGVCFS } from '../../../modules/nf-core/gatk4/genotypegvcfs/main'                                              
 include { GATK4_GENOMICSDBIMPORT } from '../../../modules/nf-core/gatk4/genomicsdbimport/main'
+include { BCFTOOLS_SORT } from '../../../modules/nf-core/bcftools/sort/main'
 include { GATK4_VARIANTRECALIBRATOR as GATK4_VARIANTRECALIBRATOR_INDEL } from '../../../modules/nf-core/gatk4/variantrecalibrator/main'
 include { GATK4_VARIANTRECALIBRATOR as GATK4_VARIANTRECALIBRATOR_SNP } from '../../../modules/nf-core/gatk4/variantrecalibrator/main'
 include { GATK4_APPLYVQSR as GATK4_APPLYVQSR_INDEL } from '../../../modules/nf-core/gatk4/applyvqsr/main'
@@ -95,10 +96,13 @@ workflow BAM_GERMLINE_SHORT_VARIANT_DISCOVERY_GATK4HAPLOTYPECALLER {
     GATK4_GENOTYPEGVCFS( ch_genotypegvcfs, fasta, fai, dict, dbsnp, dbsnp_tbi )
     ch_versions = ch_versions.mix( GATK4_GENOTYPEGVCFS.out.versions )
 
-    // GenotypeGVCFs' own per-shard output is already coordinate-sorted (confirmed by the user on real
-    // output, 2026-09-24), so the extra BCFTOOLS_SORT pass is removed; GATK4_MERGEVCFS (Picard MergeVcfs)
-    // still merges the sorted per-shard VCFs correctly.
-    ch_mergevcfs_genotypegvcfs = GATK4_GENOTYPEGVCFS.out.vcf
+    // Sort each shard's VCF before merging. GenotypeGVCFs' per-shard output is NOT reliably coordinate-sorted: without
+    // this, Picard MergeVcfs stops with "The elements of the input Iterators are not sorted" (first HPC Discovery run,
+    // 2026-09-24). This is the step that was briefly removed on the assumption that the output is already sorted.
+    BCFTOOLS_SORT( GATK4_GENOTYPEGVCFS.out.vcf )
+    ch_versions = ch_versions.mix( BCFTOOLS_SORT.out.versions )
+
+    ch_mergevcfs_genotypegvcfs = BCFTOOLS_SORT.out.vcf
       .map{ meta, vcf -> 
         [ [ id:meta.run_id, calling_type:"germline", short_variant_caller:"gatk4haplotypecaller" ], vcf ]
       }

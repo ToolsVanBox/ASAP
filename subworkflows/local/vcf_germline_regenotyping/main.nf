@@ -15,6 +15,7 @@
 // Include nf-core modules
 include { GATK4_GENOMICSDBIMPORT as GATK4_GENOMICSDBIMPORT_REGENOTYPING } from '../../../modules/nf-core/gatk4/genomicsdbimport/main'
 include { GATK4_GENOTYPEGVCFS as GATK4_GENOTYPEGVCFS_REGENOTYPING } from '../../../modules/nf-core/gatk4/genotypegvcfs/main'
+include { BCFTOOLS_SORT as BCFTOOLS_SORT_REGENOTYPING } from '../../../modules/nf-core/bcftools/sort/main'
 include { GATK4_MERGEVCFS as GATK4_MERGEVCFS_REGENOTYPING } from '../../../modules/nf-core/gatk4/mergevcfs/main'
 
 workflow VCF_GERMLINE_REGENOTYPING {
@@ -77,11 +78,13 @@ workflow VCF_GERMLINE_REGENOTYPING {
     GATK4_GENOTYPEGVCFS_REGENOTYPING( ch_genotypegvcfs, fasta, fai, dict, dbsnp, dbsnp_tbi )
     ch_versions = ch_versions.mix( GATK4_GENOTYPEGVCFS_REGENOTYPING.out.versions )
 
-    // GenotypeGVCFs' own per-shard output is already coordinate-sorted (confirmed by the user on real
-    // output, 2026-09-24), so the extra sort pass is removed; GATK4_MERGEVCFS (Picard MergeVcfs) still
-    // merges the sorted per-shard VCFs correctly. Same meta as the discovery run-level VCF, so
-    // annotation / filtration treat it the same way.
-    ch_mergevcfs = GATK4_GENOTYPEGVCFS_REGENOTYPING.out.vcf
+    // Sort each shard's VCF before merging (GenotypeGVCFs' per-shard output is not reliably coordinate-sorted, see the
+    // note in the Discovery subworkflow). Same meta as the Discovery run-level VCF, so annotation / filtration treat
+    // it the same way.
+    BCFTOOLS_SORT_REGENOTYPING( GATK4_GENOTYPEGVCFS_REGENOTYPING.out.vcf )
+    ch_versions = ch_versions.mix( BCFTOOLS_SORT_REGENOTYPING.out.versions )
+
+    ch_mergevcfs = BCFTOOLS_SORT_REGENOTYPING.out.vcf
       .map{ meta, vcf ->
         [ [ id: meta.run_id, calling_type: "germline", short_variant_caller: "gatk4haplotypecaller" ], vcf ]
       }
