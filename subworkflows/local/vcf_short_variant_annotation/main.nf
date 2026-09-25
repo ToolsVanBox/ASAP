@@ -30,8 +30,15 @@ workflow VCF_SHORT_VARIANT_ANNOTATION {
 
     def tool = params.vcf_short_variant_annotation.tool.toLowerCase()
 
+    // Germline VCFs are named after the file they come from (<run>.vqsr.hardfiltered.vcf.gz -> id <run>.vqsr.hardfiltered), so
+    // the annotated file's name keeps the list of stages applied so far (<run>.vqsr.hardfiltered.vep.vcf.gz), and so do the
+    // SMuRF files made from it. Somatic VCFs keep their id.
+    ch_vcf_named = ch_vcf.map{ meta, vcf ->
+      meta.calling_type == 'germline' ? [ meta + [ id: vcf.name.replaceFirst(/\.vcf\.gz$/, '') ], vcf ] : [ meta, vcf ]
+    }
+
     if ( tool == "snpeff" ) {
-      ch_snpeff_vcf = ch_vcf.map{ meta, vcf ->
+      ch_snpeff_vcf = ch_vcf_named.map{ meta, vcf ->
         meta = meta + [ann: "snpeff" ]
         meta.id = meta.id+".snpeff"
         [ meta, vcf ]
@@ -43,7 +50,7 @@ workflow VCF_SHORT_VARIANT_ANNOTATION {
 
     else if ( tool == "vep" ) {
       // unzip input to avoid broken pipe error:
-      TABIX_BGZIP( ch_vcf )
+      TABIX_BGZIP( ch_vcf_named )
       ch_vep_vcf = TABIX_BGZIP.out.output
       ch_vep_vcf = ch_vep_vcf.map{ meta, vcf ->
         meta = meta + [ann: "vep" ]
