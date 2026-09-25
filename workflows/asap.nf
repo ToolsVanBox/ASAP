@@ -181,8 +181,9 @@ workflow ASAP {
             .mix( ch_other_bam_bai )
     }
 
-    // Convert bam files to cram files (for backup)
-    if ( params.run.fastq_align || params.run.bam_markduplicates ) {
+    // Convert bam files to cram files (for backup). Own toggle params.run.bam_convert_to_cram; a run.config without it keeps the
+    // conversion on (the behaviour before the toggle existed).
+    if ( params.run.bam_convert_to_cram != false && ( params.run.fastq_align || params.run.bam_markduplicates ) ) {
         BAM_CONVERT_TO_CRAM( ch_bam_bai, ch_fasta, ch_fai )
         ch_versions = ch_versions.mix( BAM_CONVERT_TO_CRAM.out.versions.first() )
         ch_cram_crai = BAM_CONVERT_TO_CRAM.out.cram_crai
