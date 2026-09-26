@@ -28,6 +28,7 @@ include { BAM_TUMORONLY_COPY_NUMBER_DISCOVERY } from '../subworkflows/local/bam_
 
 include { VCF_GERMLINE_SHORT_VARIANT_FILTRATION } from '../subworkflows/local/vcf_germline_short_variant_filtration/main.nf'
 include { VCF_GERMLINE_REGENOTYPING } from '../subworkflows/local/vcf_germline_regenotyping/main.nf'
+include { regenotypingShardCount } from '../subworkflows/local/vcf_germline_regenotyping/shards.nf'
 include { VCF_SOMATIC_SHORT_VARIANT_FILTRATION } from '../subworkflows/local/vcf_somatic_short_variant_filtration/main.nf'
 include { VCF_SHORT_VARIANT_ANNOTATION } from '../subworkflows/local/vcf_short_variant_annotation/main.nf'
 include { VCF_STRUCTURAL_VARIANT_FILTRATION } from '../subworkflows/local/vcf_structural_variant_filtration/main.nf'
@@ -242,8 +243,12 @@ workflow ASAP {
     // list that looks genome-wide is refused before anything runs.
     if ( params.run.vcf_germline_regenotyping ) {
         def interval_list_regenotyping = file( params.genomes[params.genome].interval_list_regenotyping, checkIfExists: true )
-        def target_bases = interval_list_regenotyping.readLines()
+        def target_lines = interval_list_regenotyping.readLines()
             .findAll{ line -> line.trim() && !line.startsWith('@') }
+        if ( target_lines.isEmpty() ) {
+            error "Re-genotyping: ${interval_list_regenotyping} has no intervals (genomes.${params.genome}.interval_list_regenotyping)"
+        }
+        def target_bases = target_lines
             .sum( 0 ){ line ->
                 def fields = line.split('\t')
                 (fields[2] as long) - (fields[1] as long) + 1
@@ -252,8 +257,14 @@ workflow ASAP {
             error "Re-genotyping: ${interval_list_regenotyping} covers ${target_bases} bases (limit params.regenotyping.max_target_bases = ${params.regenotyping.max_target_bases}). Re-genotyping needs the curated target list (genomes.${params.genome}.interval_list_regenotyping), not a genome-wide one - with --include-non-variant-sites a genome-wide list would emit every base."
         }
 
+        // Number of shards: params.regenotyping.scatter_count if set, else about intervals_per_shard intervals per shard
+        // (regenotypingShardCount). The joint VCF depends very slightly on it, so it is logged.
+        def n_shards = regenotypingShardCount( target_lines.size(), target_bases )
+        def shard_source = params.regenotyping.scatter_count ? 'params.regenotyping.scatter_count' : "derived, about ${params.regenotyping.intervals_per_shard} intervals per shard, at most ${params.regenotyping.max_scatter}"
+        log.info "Re-genotyping: ${target_lines.size()} target intervals, ${target_bases} bases -> ${n_shards} shards (${shard_source}); the joint VCF depends very slightly on the shard count"
+
         ch_intervals_genotyping = Channel.value( interval_list_regenotyping )
-            .map{ target_interval -> [ [ id:'intervals_genotyping' ], target_interval ] }
+            .map{ target_interval -> [ [ id:'intervals_genotyping', scatter_count: n_shards ], target_interval ] }
 
         GATK4_SPLITINTERVALS_REGENOTYPING( ch_intervals_genotyping, ch_fasta, ch_fai, ch_dict )
         ch_versions = ch_versions.mix( GATK4_SPLITINTERVALS_REGENOTYPING.out.versions )
