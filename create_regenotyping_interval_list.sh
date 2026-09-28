@@ -4,72 +4,49 @@
 # filtered SNV and indel VCFs (the high-confidence positions coming out of the Discovery ->
 # Filtering step), for one patient.
 #
-# Usage:
-#   create_regenotyping_interval_list.sh -p PATIENT_ID -i PTATO_DIR -g GENOME_INTERVAL_LIST -o OUTPUT_DIR
+# Copy this script and edit the CONFIG block below before running - PATIENT_ID, PTATO_DIR,
+# GENOME_INTERVAL_LIST and OUTPUT_DIR keep the run documented alongside the copy that produced it.
 #
-#   -p, --patient PATIENT_ID         Patient/individual ID (required).
-#   -i, --ptato-dir PTATO_DIR        Base directory PTATO's output was written under - local path or
-#                                     gs:// path. Filtered VCFs are expected at:
-#                                       PTATO_DIR/01_PTATO/<patient>/*/snvs/<patient>/*/*.snvs.ptato.filtered.vcf.gz
-#                                       PTATO_DIR/01_PTATO/<patient>/*/indels/<patient>/*/*.indels.ptato.filtered.vcf.gz
-#                                     (required)
-#   -g, --genome-interval-list PATH  genome.interval_list to copy the header (@ lines) from - local
-#                                     path or gs:// path to the file itself. (required)
-#   -o, --out-dir OUTPUT_DIR         Directory the two output files are written to - local path or
-#                                     gs:// path. (required)
-#
-# Each source path is checked independently for a gs:// prefix, so PTATO output, the genome
-# resource and the output location can each be local or GCS in any combination (e.g. local PTATO
-# output on the HPC with a shared GCS resources bucket). A gs:// path requires `gcloud` on PATH
-# and an authenticated session; `bedtools` is required either way.
+# Each of PTATO_DIR / GENOME_INTERVAL_LIST / OUTPUT_DIR is local-or-gs:// on its own, auto-detected
+# by prefix, so the same script runs unmodified on the HPC (plain local directories, no gcloud
+# needed) or on GCP, or any mix of the two (e.g. local PTATO output with a shared GCS resources
+# bucket). A gs:// path requires `gcloud` on PATH and an authenticated session; `bedtools` is
+# required either way.
 #
 # Output (written to OUTPUT_DIR):
-#   <patient>_interval_list_pta.bed                 every filtered SNV/indel position, one base each
-#   <patient>_interval_list_pta_merged.interval_list  sorted, overlap-merged, as a GATK interval_list
-#
-# Fix (2026-09-28): the merge step used to write bedtools merge's 0-based, half-open BED
-# coordinates straight into the interval_list body without shifting the start by one. A GATK
-# interval_list is 1-based and inclusive, so every single-base position was coming out as a 2-base
-# interval covering the intended base plus the base immediately before it (the "leaked germline
-# base" seen downstream). Confirmed against two independent real PTATO position lists: both
-# averaged almost exactly 2.00 bases per interval (31,852/15,912 and 483,565/241,460), the
-# signature of a systematic off-by-one rather than incidental adjacent-position merging - so the
-# fix is the +1 shift below, not the merge distance (default bedtools merge, which also fuses
-# book-ended/touching 1bp positions, already does the right thing once the shift is in place: two
-# genuinely adjacent distinct positions collapse into one interval spanning exactly those two
-# bases, nothing extra). See PTATO_exchange/INTERFACE.md.
+#   <patient>_regenotyping_interval_list.bed  every filtered SNV/indel position, one base each
+#   <patient>_regenotyping_merged.interval_list  sorted, overlap-merged, as a GATK interval_list
 
 set -eo pipefail
 # (not `set -u`: bash 3.2 - the default /bin/bash on macOS - treats a declared-but-empty array as
 # unset under nounset; every variable that matters here is otherwise explicitly initialised.)
 
-usage() {
-    echo "Usage: $0 -p PATIENT_ID -i PTATO_DIR -g GENOME_INTERVAL_LIST -o OUTPUT_DIR" >&2
-    exit 1
-}
+#### CONFIG - edit before running ####
 
+# Patient/individual ID
 PATIENT_ID=""
+
+# Base directory PTATO's output was written under - local path or gs:// path. Filtered VCFs are
+# expected at:
+#   PTATO_DIR/01_PTATO/<patient>/*/snvs/<patient>/*/*.snvs.ptato.filtered.vcf.gz
+#   PTATO_DIR/01_PTATO/<patient>/*/indels/<patient>/*/*.indels.ptato.filtered.vcf.gz
 PTATO_DIR=""
+
+# genome.interval_list to copy the header (@ lines) from - local path or gs:// path to the file
 GENOME_INTERVAL_LIST=""
+
+# Directory the two output files are written to - local path or gs:// path
 OUTPUT_DIR=""
 
-while [[ $# -gt 0 ]]; do
-    case "$1" in
-        -p|--patient)
-            PATIENT_ID="$2"; shift 2 ;;
-        -i|--ptato-dir)
-            PTATO_DIR="${2%/}"; shift 2 ;;
-        -g|--genome-interval-list)
-            GENOME_INTERVAL_LIST="$2"; shift 2 ;;
-        -o|--out-dir)
-            OUTPUT_DIR="${2%/}"; shift 2 ;;
-        *)
-            echo "Unrecognised argument: $1" >&2
-            usage ;;
-    esac
-done
+#### END CONFIG ####
 
-[[ -z "${PATIENT_ID}" || -z "${PTATO_DIR}" || -z "${GENOME_INTERVAL_LIST}" || -z "${OUTPUT_DIR}" ]] && usage
+if [[ -z "${PATIENT_ID}" || -z "${PTATO_DIR}" || -z "${GENOME_INTERVAL_LIST}" || -z "${OUTPUT_DIR}" ]]; then
+    echo "Set PATIENT_ID, PTATO_DIR, GENOME_INTERVAL_LIST and OUTPUT_DIR in the CONFIG block before running $0" >&2
+    exit 1
+fi
+
+PTATO_DIR="${PTATO_DIR%/}"
+OUTPUT_DIR="${OUTPUT_DIR%/}"
 
 command -v bedtools >/dev/null 2>&1 || { echo "bedtools not found on PATH" >&2; exit 1; }
 if [[ "${PTATO_DIR}" == gs://* || "${GENOME_INTERVAL_LIST}" == gs://* || "${OUTPUT_DIR}" == gs://* ]]; then
@@ -127,8 +104,8 @@ publish() {
 WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/regenotyping_interval_list.XXXXXX")"
 trap 'rm -rf "${WORK_DIR}"' EXIT
 
-BED_FILE="${WORK_DIR}/${PATIENT_ID}_interval_list_pta.bed"
-INTERVAL_LIST="${WORK_DIR}/${PATIENT_ID}_interval_list_pta_merged.interval_list"
+BED_FILE="${WORK_DIR}/${PATIENT_ID}_regenotyping_interval_list.bed"
+INTERVAL_LIST="${WORK_DIR}/${PATIENT_ID}_regenotyping_merged.interval_list"
 : > "${BED_FILE}"
 
 SNV_PATTERN="${PTATO_DIR}/01_PTATO/${PATIENT_ID}/*/snvs/${PATIENT_ID}/*/*.snvs.ptato.filtered.vcf.gz"
@@ -167,9 +144,9 @@ bedtools sort -i "${BED_FILE}" \
   | awk 'BEGIN{OFS="\t"} {print $1, $2+1, $3, "+", "."}' >> "${INTERVAL_LIST}"
 
 #### 5) publish ####
-publish "${BED_FILE}" "${OUTPUT_DIR}" "${PATIENT_ID}_interval_list_pta.bed"
-publish "${INTERVAL_LIST}" "${OUTPUT_DIR}" "${PATIENT_ID}_interval_list_pta_merged.interval_list"
+publish "${BED_FILE}" "${OUTPUT_DIR}" "${PATIENT_ID}_regenotyping_interval_list.bed"
+publish "${INTERVAL_LIST}" "${OUTPUT_DIR}" "${PATIENT_ID}_regenotyping_merged.interval_list"
 
 echo "Done. Files written to:"
-echo "  ${OUTPUT_DIR}/${PATIENT_ID}_interval_list_pta.bed"
-echo "  ${OUTPUT_DIR}/${PATIENT_ID}_interval_list_pta_merged.interval_list"
+echo "  ${OUTPUT_DIR}/${PATIENT_ID}_regenotyping_interval_list.bed"
+echo "  ${OUTPUT_DIR}/${PATIENT_ID}_regenotyping_merged.interval_list"
