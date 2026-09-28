@@ -27,13 +27,16 @@ set -eo pipefail
 PATIENT_ID=""
 
 # Base directory PTATO's output was written under - local path or gs:// path. Filtered VCFs are
-# expected at:
-#   PTATO_DIR/01_PTATO/<patient>/*/snvs/<patient>/*/*.snvs.ptato.filtered.vcf.gz
-#   PTATO_DIR/01_PTATO/<patient>/*/indels/<patient>/*/*.indels.ptato.filtered.vcf.gz
+# expected at (the PTATO output folder itself can be named anything containing "PTATO", e.g.
+# 01_PTATO, PTATO, PTATO_01):
+#   PTATO_DIR/*PTATO*/<patient>/*/snvs/<patient>/*/*.snvs.ptato.filtered.vcf.gz
+#   PTATO_DIR/*PTATO*/<patient>/*/indels/<patient>/*/*.indels.ptato.filtered.vcf.gz
 PTATO_DIR=""
 
-# genome.interval_list to copy the header (@ lines) from - local path or gs:// path to the file
-GENOME_INTERVAL_LIST=""
+# genome.interval_list to copy the header (@ lines) from - local path or gs:// path to the file.
+# Comment/uncomment to switch between GCP and HPC.
+GENOME_INTERVAL_LIST="gs://pmc-box-pip-resources/resources/homo_sapiens.GRCh38.GATK.illumina/genome.interval_list"
+# GENOME_INTERVAL_LIST="/hpc/pmc_vanboxtel/resources/homo_sapiens.GRCh38.GATK.illumina/genome.interval_list"
 
 # Directory the two output files are written to - local path or gs:// path
 OUTPUT_DIR=""
@@ -108,8 +111,8 @@ BED_FILE="${WORK_DIR}/${PATIENT_ID}_regenotyping_interval_list.bed"
 INTERVAL_LIST="${WORK_DIR}/${PATIENT_ID}_regenotyping_merged.interval_list"
 : > "${BED_FILE}"
 
-SNV_PATTERN="${PTATO_DIR}/01_PTATO/${PATIENT_ID}/*/snvs/${PATIENT_ID}/*/*.snvs.ptato.filtered.vcf.gz"
-INDEL_PATTERN="${PTATO_DIR}/01_PTATO/${PATIENT_ID}/*/indels/${PATIENT_ID}/*/*.indels.ptato.filtered.vcf.gz"
+SNV_PATTERN="${PTATO_DIR}/*PTATO*/${PATIENT_ID}/*/snvs/${PATIENT_ID}/*/*.snvs.ptato.filtered.vcf.gz"
+INDEL_PATTERN="${PTATO_DIR}/*PTATO*/${PATIENT_ID}/*/indels/${PATIENT_ID}/*/*.indels.ptato.filtered.vcf.gz"
 
 #### 1) SNV VCFs ####
 while IFS= read -r VCF; do
