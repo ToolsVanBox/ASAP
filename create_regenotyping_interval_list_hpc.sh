@@ -1,9 +1,9 @@
 #!/bin/bash
 #
 # create_regenotyping_interval_list_hpc.sh - build a Re-genotyping target interval_list from
-# PTATO's SNV and indel VCFs (the positions coming out of the Discovery -> Filtering step), for one
-# patient. HPC variant of create_regenotyping_interval_list.sh: same script, a different PTATO
-# output layout and input VCF name.
+# PTATO's filtered SNV and indel VCFs (the high-confidence positions coming out of the Discovery ->
+# Filtering step), for one patient. HPC variant of create_regenotyping_interval_list.sh: same
+# script, a different PTATO output layout.
 #
 # Copy this script and edit the CONFIG block below before running - PATIENT_ID, PTATO_DIR,
 # GENOME_INTERVAL_LIST and OUTPUT_DIR keep the run documented alongside the copy that produced it.
@@ -27,11 +27,11 @@ set -eo pipefail
 # Patient/individual ID
 PATIENT_ID=""
 
-# Base directory PTATO's output was written under - local path or gs:// path. VCFs are expected at
-# (the PTATO output folder itself can be named anything containing "PTATO", e.g. 01_PTATO, PTATO,
-# PTATO_01):
-#   PTATO_DIR/<patient>/*PTATO*/snvs/*/*.snvs.ptato.vcf.gz
-#   PTATO_DIR/<patient>/*PTATO*/indels/*/*.indels.ptato.vcf.gz
+# Base directory PTATO's output was written under - local path or gs:// path. Filtered VCFs are
+# expected at (the PTATO output folder itself can be named anything containing "PTATO", e.g.
+# 01_PTATO, PTATO, PTATO_01):
+#   PTATO_DIR/<patient>/*PTATO*/snvs/*/*/*.snvs.ptato.filtered.vcf.gz
+#   PTATO_DIR/<patient>/*PTATO*/indels/*/*/*.indels.ptato.filtered.vcf.gz
 PTATO_DIR=""
 
 # genome.interval_list to copy the header (@ lines) from - local path or gs:// path to the file.
@@ -112,8 +112,8 @@ BED_FILE="${WORK_DIR}/${PATIENT_ID}_regenotyping_interval_list.bed"
 INTERVAL_LIST="${WORK_DIR}/${PATIENT_ID}_regenotyping_merged.interval_list"
 : > "${BED_FILE}"
 
-SNV_PATTERN="${PTATO_DIR}/${PATIENT_ID}/*PTATO*/snvs/*/*.snvs.ptato.vcf.gz"
-INDEL_PATTERN="${PTATO_DIR}/${PATIENT_ID}/*PTATO*/indels/*/*.indels.ptato.vcf.gz"
+SNV_PATTERN="${PTATO_DIR}/${PATIENT_ID}/*PTATO*/snvs/*/*/*.snvs.ptato.filtered.vcf.gz"
+INDEL_PATTERN="${PTATO_DIR}/${PATIENT_ID}/*PTATO*/indels/*/*/*.indels.ptato.filtered.vcf.gz"
 
 #### 1) SNV VCFs ####
 while IFS= read -r VCF; do
@@ -130,7 +130,7 @@ while IFS= read -r VCF; do
 done < <(list_glob "${INDEL_PATTERN}")
 
 if [[ ! -s "${BED_FILE}" ]]; then
-    echo "No SNV/indel VCFs found for patient '${PATIENT_ID}' under ${PTATO_DIR}" >&2
+    echo "No filtered SNV/indel VCFs found for patient '${PATIENT_ID}' under ${PTATO_DIR}" >&2
     exit 1
 fi
 
