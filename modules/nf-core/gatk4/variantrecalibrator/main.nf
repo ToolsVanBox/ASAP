@@ -20,7 +20,8 @@ process GATK4_VARIANTRECALIBRATOR {
     tuple val(meta), path("*.recal")   , emit: recal
     tuple val(meta), path("*.idx")     , emit: idx
     tuple val(meta), path("*.tranches"), emit: tranches
-    tuple val(meta), path("*plots.R")  , emit: plots, optional:true
+    tuple val(meta), path("*.R")       , emit: plots, optional:true      // written when ext.args has --rscript-file
+    tuple val(meta), path("*.pdf")     , emit: plots_pdf, optional:true  // GATK renders <rscript-file>.pdf if Rscript works
     path "versions.yml"                , emit: versions
 
     when:
@@ -60,7 +61,7 @@ process GATK4_VARIANTRECALIBRATOR {
     touch ${prefix}.recal
     touch ${prefix}.idx
     touch ${prefix}.tranches
-    touch ${prefix}plots.R
+    touch ${prefix}.visualisation.R
 
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":
