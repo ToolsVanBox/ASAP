@@ -27,6 +27,10 @@ OUTPUT_NAME="${OUTPUT_NAME:-gnomad_v4.1.1_common_marker.hg38.faf95grpmaxGe0.001.
 
 #### END CONFIG ####
 
+# A leading "~" inside quotes is NOT expanded by the shell (FAI="~/x" stays a literal "~/x"), so expand it here.
+expand_tilde() { case "$1" in "~") printf '%s' "${HOME}";; "~/"*) printf '%s' "${HOME}/${1#"~/"}";; *) printf '%s' "$1";; esac; }
+GNOMAD_FULL=$(expand_tilde "${GNOMAD_FULL}"); OUTPUT_DIR=$(expand_tilde "${OUTPUT_DIR}")
+
 if [[ -z "${GNOMAD_FULL}" || -z "${OUTPUT_DIR}" ]]; then
     echo "Set GNOMAD_FULL and OUTPUT_DIR (CONFIG block or environment) before running $0" >&2
     exit 1
