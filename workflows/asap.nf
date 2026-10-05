@@ -19,17 +19,11 @@ include { BAM_GERMLINE_SHORT_VARIANT_DISCOVERY } from '../subworkflows/local/bam
 include { BAM_GERMLINE_COPY_NUMBER_DISCOVERY } from '../subworkflows/local/bam_germline_copy_number_discovery/main.nf'
 include { BAM_GERMLINE_STRUCTURAL_VARIANT_DISCOVERY } from '../subworkflows/local/bam_germline_structural_variant_discovery/main.nf'
 
-include { BAM_SOMATIC_SHORT_VARIANT_DISCOVERY } from '../subworkflows/local/bam_somatic_short_variant_discovery/main.nf'
-include { BAM_SOMATIC_COPY_NUMBER_DISCOVERY } from '../subworkflows/local/bam_somatic_copy_number_discovery/main.nf'
-include { BAM_SOMATIC_STRUCTURAL_VARIANT_DISCOVERY } from '../subworkflows/local/bam_somatic_structural_variant_discovery/main.nf'
 
-include { BAM_TUMORONLY_STRUCTURAL_VARIANT_DISCOVERY } from '../subworkflows/local/bam_tumoronly_structural_variant_discovery/main.nf'
-include { BAM_TUMORONLY_COPY_NUMBER_DISCOVERY } from '../subworkflows/local/bam_tumoronly_copy_number_discovery/main.nf'
 
 include { VCF_GERMLINE_SHORT_VARIANT_FILTRATION } from '../subworkflows/local/vcf_germline_short_variant_filtration/main.nf'
 include { VCF_GERMLINE_REGENOTYPING } from '../subworkflows/local/vcf_germline_regenotyping/main.nf'
 include { regenotypingShardCount } from '../subworkflows/local/vcf_germline_regenotyping/shards.nf'
-include { VCF_SOMATIC_SHORT_VARIANT_FILTRATION } from '../subworkflows/local/vcf_somatic_short_variant_filtration/main.nf'
 include { VCF_SHORT_VARIANT_ANNOTATION } from '../subworkflows/local/vcf_short_variant_annotation/main.nf'
 include { VCF_STRUCTURAL_VARIANT_FILTRATION } from '../subworkflows/local/vcf_structural_variant_filtration/main.nf'
 
@@ -39,7 +33,6 @@ include { BAM_HLA_TYPE_CALLING } from '../subworkflows/local/bam_hla_type_callin
 
 // Include nf-core modules
 include { GATK4_SPLITINTERVALS as GATK4_SPLITINTERVALS_DISCOVERY } from '../modules/nf-core/gatk4/splitintervals/main'
-include { GATK4_SPLITINTERVALS as GATK4_SPLITINTERVALS_SOMATIC } from '../modules/nf-core/gatk4/splitintervals/main'
 include { GATK4_SPLITINTERVALS as GATK4_SPLITINTERVALS_REGENOTYPING } from '../modules/nf-core/gatk4/splitintervals/main'
 include { SAMTOOLS_INDEX as SAMTOOLS_INDEX_ALIGNED } from '../modules/nf-core/samtools/index/main'
 include { CUSTOM_DUMPSOFTWAREVERSIONS } from '../modules/nf-core/custom/dumpsoftwareversions/main.nf'
@@ -59,7 +52,7 @@ workflow ASAP {
         error "gcp profile: could not determine params.gcp_project (`gcloud config get-value project`) and/or params.gcp_network (GCE metadata server, only reachable from a GCP VM) - check gcloud login and where Nextflow is launched"
     }
     if ( params.genomes[params.genome].containsKey('interval_list') ) {
-        error "genomes.${params.genome}.interval_list no longer exists: use interval_list_discovery (scatter shards for BQSR + HaplotypeCaller), interval_list_regenotyping (stage 3, re-genotyping) and interval_list_somatic (see configs/genomic_resources.config)"
+        error "genomes.${params.genome}.interval_list no longer exists: use interval_list_discovery (scatter shards for BQSR + HaplotypeCaller), interval_list_regenotyping (stage 3, re-genotyping) (see configs/genomic_resources.config)"
     }
     // Resource keys renamed in v1.1.0 to fix typos (bsqr -> bqsr, vsqr -> vqsr): an old override would be ignored silently
     def renamed_keys = [ known_sites_bsqr: 'known_sites_bqsr', known_vsqr_snp: 'known_vqsr_snp', known_vsqr_indel: 'known_vqsr_indel' ]
@@ -86,12 +79,9 @@ workflow ASAP {
     ch_other_bam_bai = Channel.empty()
     ch_germline_vcfs = Channel.empty()
     ch_germline_tbi = Channel.empty()
-    ch_somatic_vcfs = Channel.empty()
-    ch_somatic_tbi = Channel.empty() 
     ch_input_annotation_vcfs = Channel.empty()
     ch_annotation_vcf_tbi = Channel.empty()
     ch_hla_vcf = Channel.empty()
-    ch_hla_sc_vcf = Channel.empty()
     ch_hla_sf_vcf = Channel.empty()
     ch_rna_bam = Channel.empty()
     ch_cnv_dir = Channel.empty()
@@ -210,7 +200,6 @@ workflow ASAP {
    
     // Variant calling. Each job has its own interval list (genomic_resources.config) and its own scatter.
     ch_split_intervals = Channel.empty()
-    ch_split_intervals_somatic = Channel.empty()
     ch_split_intervals_regenotyping = Channel.empty()
 
     // BQSR + HaplotypeCaller shards (whole genome)
@@ -224,19 +213,6 @@ workflow ASAP {
         ch_versions = ch_versions.mix( GATK4_SPLITINTERVALS_DISCOVERY.out.versions )
 
         ch_split_intervals = toIntervalShards( GATK4_SPLITINTERVALS_DISCOVERY.out.split_intervals )
-    }
-
-    // Mutect2 shards
-    if ( params.run.bam_somatic_short_variant_discovery ) {
-        def interval_list_somatic = file( params.genomes[params.genome].interval_list_somatic, checkIfExists: true )
-
-        ch_intervals_somatic = Channel.value( interval_list_somatic )
-            .map{ somatic_interval -> [ [ id:'intervals_somatic' ], somatic_interval ] }
-
-        GATK4_SPLITINTERVALS_SOMATIC( ch_intervals_somatic, ch_fasta, ch_fai, ch_dict )
-        ch_versions = ch_versions.mix( GATK4_SPLITINTERVALS_SOMATIC.out.versions )
-
-        ch_split_intervals_somatic = toIntervalShards( GATK4_SPLITINTERVALS_SOMATIC.out.split_intervals )
     }
 
     // Re-genotyping targets (stage 3). The flags used there only make sense for a small target list, so a
@@ -326,91 +302,14 @@ workflow ASAP {
         tumor: it[0].sample_type == "tumor"
     }
      
-    // Somatic calling input preparation 
-    if ( params.run.bam_somatic_structural_variant_discovery || params.run.bam_somatic_copy_number_discovery || params.run.bam_somatic_short_variant_discovery ) {
-        ch_bam_bai_normal_tumor = ch_bam_bai_sample_type.normal.ifEmpty( [ [], null, null ] )
-                .combine( ch_bam_bai_sample_type.tumor.ifEmpty( [ [], null, null ] ) )
-                .map{ normal_meta, normal_bam, normal_bai, tumor_meta, tumor_bam, tumor_bai ->
-                    if ( normal_bam == null ) { error("Need a normal sample for somatic calling") }
-                    if ( tumor_bam == null ) { error("Need a tumor sample for somatic calling") }
-                    [ [ id: "${normal_meta.id}_${tumor_meta.id}", run_id: normal_meta.run_id, tumor_sample_id: tumor_meta.id, normal_sample_id: normal_meta.id ], normal_bam, normal_bai, tumor_bam, tumor_bai ]
-                }       
-    }
-
-    // Somatic structural variant discovery 
-    if ( params.run.bam_somatic_structural_variant_discovery ) {                    
-        BAM_SOMATIC_STRUCTURAL_VARIANT_DISCOVERY( ch_bam_bai_normal_tumor, ch_fasta, ch_fai )
-        ch_versions = ch_versions.mix( BAM_SOMATIC_STRUCTURAL_VARIANT_DISCOVERY.out.versions )
-    }
-
-    // Somatic copy number discovery 
-    if ( params.run.bam_somatic_copy_number_discovery ) {                    
-        BAM_SOMATIC_COPY_NUMBER_DISCOVERY( ch_bam_bai_sample_type.normal, ch_bam_bai_sample_type.tumor, ch_fasta )
-        ch_versions = ch_versions.mix( BAM_SOMATIC_COPY_NUMBER_DISCOVERY.out.versions )
-    }
-
-    // Somatic short variant discovery 
-    if ( params.run.bam_somatic_short_variant_discovery ) {
-        BAM_SOMATIC_SHORT_VARIANT_DISCOVERY( ch_bam_bai_sample_type.tumor, ch_bam_bai_sample_type.normal, ch_split_intervals_somatic, ch_fasta, ch_fai, ch_dict )
-        ch_versions = ch_versions.mix( BAM_SOMATIC_SHORT_VARIANT_DISCOVERY.out.versions )
-        
-        ch_somatic_vcfs = BAM_SOMATIC_SHORT_VARIANT_DISCOVERY.out.vcf 
-        ch_somatic_tbi = BAM_SOMATIC_SHORT_VARIANT_DISCOVERY.out.tbi 
-        ch_somatic_f1r2 = BAM_SOMATIC_SHORT_VARIANT_DISCOVERY.out.f1r2 
-        ch_somatic_stats = BAM_SOMATIC_SHORT_VARIANT_DISCOVERY.out.stats 
-
-        // Variant filtration 
-        if ( params.run.vcf_somatic_short_variant_filtration ) {
-            VCF_SOMATIC_SHORT_VARIANT_FILTRATION(ch_somatic_vcfs, ch_somatic_tbi, ch_somatic_f1r2, ch_somatic_stats, ch_bam_bai_sample_type.tumor, ch_bam_bai_sample_type.normal, ch_split_intervals_somatic, ch_fasta, ch_fai, ch_dict  )
-            ch_versions = ch_versions.mix( VCF_SOMATIC_SHORT_VARIANT_FILTRATION.out.versions )
-
-            ch_somatic_vcfs = VCF_SOMATIC_SHORT_VARIANT_FILTRATION.out.vcf
-            ch_somatic_tbi = VCF_SOMATIC_SHORT_VARIANT_FILTRATION.out.tbi
-        }
-
-        // Assign hla vcf to be the somatic vcf (Double check if this takes along the filtration step)
-        ch_hla_sc_vcf = ch_somatic_vcfs.join(ch_somatic_tbi)
-    }
-    
-    // Tumor-only
-    if ( params.run.bam_tumoronly_structural_variant_discovery || params.run.bam_tumoronly_copy_number_discovery ) {    
-        ch_bam_bai_tumor = ch_bam_bai_sample_type.tumor.ifEmpty( [ [], null, null ] )
-            .map{ meta, bam, bai ->
-                if ( bam == null ) { error("Need a tumor sample for tumor only calling") }
-                [ meta, bam, bai ]
-            }
-    }
-
-    // Tumor only structural variant discovery 
-    if ( params.run.bam_tumoronly_structural_variant_discovery ) {                    
-        BAM_TUMORONLY_STRUCTURAL_VARIANT_DISCOVERY( ch_bam_bai_tumor, ch_fasta, ch_fai )
-        ch_versions = ch_versions.mix( BAM_TUMORONLY_STRUCTURAL_VARIANT_DISCOVERY.out.versions )
-    }
-
-    // Tumor only copy number discovery 
-    if ( params.run.bam_tumoronly_copy_number_discovery ) {                    
-        BAM_TUMORONLY_COPY_NUMBER_DISCOVERY( ch_bam_bai_tumor, ch_fasta )
-        ch_versions = ch_versions.mix( BAM_TUMORONLY_COPY_NUMBER_DISCOVERY.out.versions )
-    }
-    
     // Short variant annotation 
     if ( params.run.vcf_short_variant_annotation ) {
         if (params.run.bam_germline_short_variant_discovery || params.run.vcf_germline_regenotyping){
             ch_input_annotation_vcfs = ch_input_annotation_vcfs.mix(ch_germline_vcfs)
         }
-        if (params.run.bam_somatic_short_variant_discovery){
-            ch_input_annotation_vcfs = ch_input_annotation_vcfs.mix(ch_somatic_vcfs)
-        }
 
         VCF_SHORT_VARIANT_ANNOTATION( ch_input_annotation_vcfs, ch_fasta )
         ch_annotation_vcf_tbi = VCF_SHORT_VARIANT_ANNOTATION.out.vcf_tbi
-
-        // Assign the hla vcf if you have a somatic output vcf
-        ch_hla_sc_vcf = ch_annotation_vcf_tbi.map{ meta, vcf, tbi ->
-            if ( meta.calling_type == "somatic" ) {
-                [ meta, vcf, tbi]
-            }
-        }
     }
 
     // Structural variant filtration
@@ -438,7 +337,7 @@ workflow ASAP {
 
     // HLA type calling 
     if (params.run.bam_hla_type_calling) {
-        ch_hla_vcf = ch_hla_sc_vcf.mix( ch_hla_sf_vcf )
+        ch_hla_vcf = ch_hla_sf_vcf
 
         BAM_HLA_TYPE_CALLING(ch_bam_bai_sample_type.normal, ch_bam_bai_sample_type.tumor, ch_rna_bam, ch_cnv_dir, ch_hla_vcf,  ch_fasta, ch_fai)
         ch_versions = ch_versions.mix( BAM_HLA_TYPE_CALLING.out.versions )
