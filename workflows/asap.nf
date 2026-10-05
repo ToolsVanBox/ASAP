@@ -24,6 +24,7 @@ include { BAM_GERMLINE_STRUCTURAL_VARIANT_DISCOVERY } from '../subworkflows/loca
 include { VCF_GERMLINE_SHORT_VARIANT_FILTRATION } from '../subworkflows/local/vcf_germline_short_variant_filtration/main.nf'
 include { VCF_GERMLINE_REGENOTYPING } from '../subworkflows/local/vcf_germline_regenotyping/main.nf'
 include { regenotypingShardCount } from '../subworkflows/local/vcf_germline_regenotyping/shards.nf'
+include { VCF_STRATIFICATION_ANNOTATION } from '../subworkflows/local/vcf_stratification_annotation/main.nf'
 include { VCF_SHORT_VARIANT_ANNOTATION } from '../subworkflows/local/vcf_short_variant_annotation/main.nf'
 include { VCF_STRUCTURAL_VARIANT_FILTRATION } from '../subworkflows/local/vcf_structural_variant_filtration/main.nf'
 
@@ -281,6 +282,15 @@ workflow ASAP {
 
         ch_germline_vcfs = VCF_GERMLINE_SHORT_VARIANT_FILTRATION.out.vcf
         ch_germline_tbi = VCF_GERMLINE_SHORT_VARIANT_FILTRATION.out.tbi
+    }
+
+    // Stratification annotation (region labels + GC bin; annotates only), between the hard filter and VEP
+    if ( ( params.run.bam_germline_short_variant_discovery || params.run.vcf_germline_regenotyping ) && params.run.vcf_stratification_annotation ) {
+        VCF_STRATIFICATION_ANNOTATION( ch_germline_vcfs.join( ch_germline_tbi ) )
+        ch_versions = ch_versions.mix( VCF_STRATIFICATION_ANNOTATION.out.versions )
+
+        ch_germline_vcfs = VCF_STRATIFICATION_ANNOTATION.out.vcf
+        ch_germline_tbi = VCF_STRATIFICATION_ANNOTATION.out.tbi
     }
 
     // Germline copy number discovery 
