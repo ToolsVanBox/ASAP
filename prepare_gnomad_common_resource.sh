@@ -17,10 +17,10 @@ set -eo pipefail
 #### CONFIG - edit before running (or set in the environment) ####
 
 # The full common-allele gnomAD VCF (bgzipped + indexed), contig names in the reference's style. Required.
-GNOMAD_FULL="${GNOMAD_FULL:-}"
+GNOMAD_FULL="/Users/a.r.blackwell/Variant_calling_workflow/genomic_resources/Recurrent_positions/gnomAD_v4.1.1/af-only-gnomad.v4.1.1.hg38.faf95grpmaxGe0.001.ncbi.vcf.gz"
 
 # Output directory (created). Required.
-OUTPUT_DIR="${OUTPUT_DIR:-}"
+OUTPUT_DIR="/Users/a.r.blackwell/Variant_calling_workflow/genomic_resources/Recurrent_positions/gnomAD_v4.1.1/gnomAD_v4.1.1_ASAP"
 
 # Output file name (must equal genomes.<genome>.gnomad_common in configs/genomic_resources.config, which defaults to this name)
 OUTPUT_NAME="${OUTPUT_NAME:-gnomad_v4.1.1_common_marker.hg38.faf95grpmaxGe0.001.ncbi.vcf.gz}"

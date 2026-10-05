@@ -30,10 +30,10 @@ set -eo pipefail
 FAI="${FAI:-}"
 
 # Directory holding the source files (GATK/, ENCODE/, GIAB/ below it). Required.
-SRC_DIR="${SRC_DIR:-}"
+SRC_DIR="~/Variant_calling_workflow/genomic_resources/GATK_ENCODE_GIAB_stratifications/"
 
 # Output directory (created). Required.
-OUTPUT_DIR="${OUTPUT_DIR:-}"
+OUTPUT_DIR="~/Variant_calling_workflow/genomic_resources/GATK_ENCODE_GIAB_stratifications/stratifications_ASAP/"
 
 # Source files, relative to SRC_DIR.
 GATK_CALLING_REGIONS="${GATK_CALLING_REGIONS:-GATK/hg38_v0_wgs_calling_regions.hg38.handcurated.noCentromeres.noTelomeres.interval_list}"
