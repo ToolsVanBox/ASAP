@@ -69,8 +69,10 @@ process BCFTOOLS_ANNOTATE_GNOMAD {
     # (no --write-index: the bcftools 1.17 container's annotate does not accept it, so the index is made separately)
     bcftools index -t ${prefix}.vcf.gz
 
-    n_in=\$(bcftools index -n $vcf)
-    n_out=\$(bcftools index -n ${prefix}.vcf.gz)
+    # count the records themselves: the input's index may carry no record counts (GATK's own tabix indexes do not), and then
+    # "bcftools index -n" reports 0 ("0 in, 2095145 out" on the first HPC Discovery test)
+    n_in=\$(bcftools view -H $vcf | wc -l | tr -d ' ')
+    n_out=\$(bcftools view -H ${prefix}.vcf.gz | wc -l | tr -d ' ')
     if [ "\$n_in" != "\$n_out" ]; then
         echo "ERROR: record count changed by the annotation: \$n_in in, \$n_out out" >&2
         exit 1
