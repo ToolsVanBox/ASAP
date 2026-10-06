@@ -61,11 +61,13 @@ process BCFTOOLS_ANNOTATE_GNOMAD {
         bgzip -c gnomad_keys.tsv > gnomad_keys.tsv.gz
         tabix -s1 -b2 -e2 gnomad_keys.tsv.gz
         bcftools annotate -a gnomad_keys.tsv.gz -h header_gnomad.txt -c CHROM,POS,REF,ALT,INFO/GNOMAD_COMMON \\
-            --threads ${task.cpus} -Oz --write-index=tbi -o ${prefix}.vcf.gz $vcf
+            --threads ${task.cpus} -Oz -o ${prefix}.vcf.gz $vcf
     else
         echo "WARNING: no allele of any record is in the gnomAD resource" >&2
-        bcftools annotate -h header_gnomad.txt --threads ${task.cpus} -Oz --write-index=tbi -o ${prefix}.vcf.gz $vcf
+        bcftools annotate -h header_gnomad.txt --threads ${task.cpus} -Oz -o ${prefix}.vcf.gz $vcf
     fi
+    # (no --write-index: the bcftools 1.17 container's annotate does not accept it, so the index is made separately)
+    bcftools index -t ${prefix}.vcf.gz
 
     n_in=\$(bcftools index -n $vcf)
     n_out=\$(bcftools index -n ${prefix}.vcf.gz)

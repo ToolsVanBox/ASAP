@@ -45,8 +45,10 @@ process BCFTOOLS_ANNOTATE_STRATIFICATION {
         bcftools annotate -h header_stratification.txt --threads ${task.cpus} -Ou $vcf > step1.bcf
     fi
 
+    # (no --write-index: the bcftools 1.17 container's annotate does not accept it, so the index is made separately)
     bcftools annotate -a $gc_bins -h header_gc.txt -c CHROM,FROM,TO,GIAB_GC_BIN \\
-        --threads ${task.cpus} -Oz --write-index=tbi -o ${prefix}.vcf.gz step1.bcf
+        --threads ${task.cpus} -Oz -o ${prefix}.vcf.gz step1.bcf
+    bcftools index -t ${prefix}.vcf.gz
 
     n_in=\$(bcftools index -n $vcf)
     n_out=\$(bcftools index -n ${prefix}.vcf.gz)
