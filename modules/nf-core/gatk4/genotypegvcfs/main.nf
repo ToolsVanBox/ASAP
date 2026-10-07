@@ -2,7 +2,7 @@ process GATK4_GENOTYPEGVCFS {
     tag "$meta.id"
     label 'process_high'
 
-    // conda "bioconda::gatk4=4.7.0.0"
+    // conda "bioconda::gatk4=4.6.2.0"
     container "${workflow.containerEngine in ['singularity', 'apptainer'] && !task.ext.singularity_pull_docker_container
         ? params.containers.gatk4
         : params.containers.gatk4_registry}"

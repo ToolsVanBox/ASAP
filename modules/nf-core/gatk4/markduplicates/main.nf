@@ -2,7 +2,7 @@ process GATK4_MARKDUPLICATES {
     tag "$meta.id"
     label 'process_medium'
 
-    // conda "bioconda::gatk4=4.7.0.0 bioconda::samtools=1.17"
+    // conda "bioconda::gatk4=4.6.2.0 bioconda::samtools=1.17"
     container "${workflow.containerEngine in ['singularity', 'apptainer'] && !task.ext.singularity_pull_docker_container
         ? params.containers.gatk4
         : params.containers.gatk4_registry}"
