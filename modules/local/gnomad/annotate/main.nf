@@ -49,11 +49,13 @@ process BCFTOOLS_ANNOTATE_GNOMAD {
     bcftools isec -c none -n=2 -w1 -Ob -o matched.bcf split_sites.bcf $gnomad
     bcftools view -H matched.bcf | cut -f1,2,4,5 > matched.tsv
 
+    # (plain awk only: the bcftools 1.17 container's awk is busybox, which read 'v (cond ? a : b) m' as a function call v(...) and stopped with
+    #  'Call to undefined function' on the first HPC Re-genotyping test; so no 'name (' concatenation and no parenthesised 'in' tests)
     # one key row per record with at least one matching allele: CHROM, POS, REF, ALT string, vector (1 = in the resource, 0 = not)
     bcftools query -f '%CHROM\\t%POS\\t%REF\\t%ALT\\n' $vcf \\
         | awk -v mf=matched.tsv 'BEGIN{FS=OFS="\\t"; while ((getline l < mf) > 0) { split(l, f, "\\t"); hit[f[1] SUBSEP f[2] SUBSEP f[3] SUBSEP f[4]] = 1 } }
-            { n = split(\$4, a, ","); v = ""; any = 0
-              for (i = 1; i <= n; i++) { m = ((\$1 SUBSEP \$2 SUBSEP \$3 SUBSEP a[i]) in hit) ? 1 : 0; if (m) any = 1; v = v (i > 1 ? "," : "") m }
+            { n = split(\$4, a, ","); v = ""; sep = ""; any = 0
+              for (i = 1; i <= n; i++) { k = \$1 SUBSEP \$2 SUBSEP \$3 SUBSEP a[i]; m = 0; if (k in hit) m = 1; if (m) any = 1; v = v sep m; sep = "," }
               if (any) print \$1, \$2, \$3, \$4, v }' > gnomad_keys.tsv
 
     echo '##INFO=<ID=GNOMAD_COMMON,Number=A,Type=Integer,Description="1 = this exact allele (CHROM, POS, REF, ALT) is in the gnomAD v4.1.1 genomes resource of alleles with faf95_grpmax >= 0.001; 0 = another allele of the record is, this one is not. Absent: no allele of the record is in that resource (not common), NOT absent from gnomAD.">' > header_gnomad.txt
