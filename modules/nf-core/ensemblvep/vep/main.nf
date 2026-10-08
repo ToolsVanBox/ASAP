@@ -20,7 +20,7 @@ process ENSEMBLVEP_VEP {
     tuple val(meta), path("*.vcf.gz")  , optional:true, emit: vcf
     tuple val(meta), path("*.tab.gz")  , optional:true, emit: tab
     tuple val(meta), path("*.json.gz") , optional:true, emit: json
-    path "*.summary.html"              , emit: report
+    path "*.summary.html"              , optional:true, emit: report
     path "versions.yml"                , emit: versions
 
     when:
@@ -33,6 +33,8 @@ process ENSEMBLVEP_VEP {
     def prefix = task.ext.prefix ?: "${meta.id}"
     def dir_cache = cache ? "\${PWD}/${cache}" : "/.vep"
     def reference = fasta ? "--fasta $fasta" : ""
+    // with --no_stats VEP writes no stats file (and is a little faster); without it the summary.html is written
+    def stats = args.contains("--no_stats") ? "" : "--stats_file ${prefix}.summary.html"
     """
     vep \\
         -i $vcf \\
@@ -46,7 +48,7 @@ process ENSEMBLVEP_VEP {
         --cache_version $cache_version \\
         --dir_cache $dir_cache \\
         --fork $task.cpus \\
-        --stats_file ${prefix}.summary.html \\
+        $stats \\
 
 
     cat <<-END_VERSIONS > versions.yml

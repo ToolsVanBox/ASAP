@@ -2,11 +2,14 @@
 // VCF VARIANT ANNOTATION
 
 // Include nf-core subworkflows
-include { TABIX_BGZIP } from '../../../modules/nf-core/tabix/bgzip/main.nf'
 include { VCF_ANNOTATE_SNPEFF } from '../../../subworkflows/nf-core/vcf_annotate_snpeff/main'
-include { VCF_ANNOTATE_ENSEMBLVEP} from '../../../subworkflows/nf-core/vcf_annotate_ensemblvep/main'
 
 // Include nf-core modules
+include { ENSEMBLVEP_VEP } from '../../../modules/nf-core/ensemblvep/vep/main'
+
+// Include local modules
+include { VCF_SPLIT_FOR_VEP } from '../../../modules/local/vep_chunks/split/main'
+include { BCFTOOLS_CONCAT_VEP } from '../../../modules/local/vep_chunks/concat/main'
 
 workflow VCF_SHORT_VARIANT_ANNOTATION {
   take:
@@ -49,19 +52,40 @@ workflow VCF_SHORT_VARIANT_ANNOTATION {
     }
 
     else if ( tool == "vep" ) {
-      // unzip input to avoid broken pipe error:
-      TABIX_BGZIP( ch_vcf_named )
-      ch_vep_vcf = TABIX_BGZIP.out.output
-      ch_vep_vcf = ch_vep_vcf.map{ meta, vcf ->
-        meta = meta + [ann: "vep" ]
-        meta.id = meta.id+".vep"
-        [ meta, vcf, [] ]
+      // VEP is slow (every transcript of every record), so the VCF is cut into vep_chunks consecutive chunks, the chunks are
+      // annotated in parallel and then concatenated again in the original order. The chunks are plain VCFs (also avoids VEP's
+      // broken-pipe error on gzipped input). A small VCF gets fewer chunks (vep_min_chunk_records per chunk at least).
+      def n_chunks = params.vcf_short_variant_annotation.vep_chunks
+      def min_records = params.vcf_short_variant_annotation.vep_min_chunk_records
+      VCF_SPLIT_FOR_VEP( ch_vcf_named, n_chunks, min_records )
+      ch_versions = ch_versions.mix( VCF_SPLIT_FOR_VEP.out.versions )
+
+      ch_vep_chunks = VCF_SPLIT_FOR_VEP.out.chunks.flatMap{ item ->
+        def meta = item[0]
+        def files = ( item[1] instanceof List ? item[1] : [ item[1] ] ).sort{ f -> f.name }
+        files.withIndex().collect{ f, i ->
+          def chunk_id = String.format( '%02d', i + 1 )
+          [ meta + [ ann: "vep", base_id: meta.id + ".vep", chunk: i + 1, n_chunks: files.size(), id: meta.id + ".vep.chunk" + chunk_id ], f, [] ]
+        }
       }
+      ch_vep_cache = ch_vep_cache_dir.map{ meta, cache_dir -> cache_dir }
       ch_plugin_files = Channel.value( files("${params.genomes[params.genome].vep_cache_dir}/*") )
 
-      VCF_ANNOTATE_ENSEMBLVEP( ch_vep_vcf, ch_fasta, params.genome, vep_species, vep_cache_version, ch_vep_cache_dir, ch_plugin_files )
-      ch_versions = ch_versions.mix( VCF_ANNOTATE_ENSEMBLVEP.out.versions )
-      ch_annotated_vcf_tbi = ch_annotated_vcf_tbi.mix( VCF_ANNOTATE_ENSEMBLVEP.out.vcf_tbi )
+      ENSEMBLVEP_VEP( ch_vep_chunks, params.genome, vep_species, vep_cache_version, ch_vep_cache, ch_fasta, ch_plugin_files )
+      ch_versions = ch_versions.mix( ENSEMBLVEP_VEP.out.versions )
+
+      // all chunks of one VCF together (groupKey knows how many to wait for), in chunk order
+      ch_vep_grouped = ENSEMBLVEP_VEP.out.vcf
+        .map{ item -> [ groupKey( item[0].base_id, item[0].n_chunks ), item[0], item[1] ] }
+        .groupTuple()
+        .map{ item ->
+          def pairs = [ item[1], item[2] ].transpose().sort{ p -> p[0].chunk }
+          def meta = pairs[0][0].findAll{ k, _v -> !( k in [ 'chunk', 'n_chunks', 'base_id' ] ) } + [ id: pairs[0][0].base_id ]
+          [ meta, pairs.collect{ p -> p[1] } ]
+        }
+      BCFTOOLS_CONCAT_VEP( ch_vep_grouped )
+      ch_versions = ch_versions.mix( BCFTOOLS_CONCAT_VEP.out.versions )
+      ch_annotated_vcf_tbi = ch_annotated_vcf_tbi.mix( BCFTOOLS_CONCAT_VEP.out.vcf_tbi )
     }
 
     else {
