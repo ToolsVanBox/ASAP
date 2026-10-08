@@ -52,6 +52,7 @@ if command -v curl >/dev/null 2>&1; then DL=curl; elif command -v wget >/dev/nul
 if command -v md5sum >/dev/null 2>&1; then md5_of() { md5sum "$1" | awk '{print $1}'; }
 elif command -v md5 >/dev/null 2>&1; then md5_of() { md5 -q "$1"; }
 else echo "neither md5sum nor md5 found on PATH" >&2; exit 1; fi
+md5_pipe() { if command -v md5sum >/dev/null 2>&1; then md5sum | awk '{print $1}'; else md5 | awk '{print $1}'; fi; }
 
 mkdir -p "${OUTPUT_DIR}/per_chromosome"
 cd "${OUTPUT_DIR}"
@@ -116,13 +117,27 @@ done
 
 echo "== compile"
 # Built by streaming (header of the first file + the records of every file in chromosome order), not with `bcftools concat`: concat
-# stops when the per-chromosome headers carry no ##contig lines, which is allowed in a VCF and possible here. The header lines other
-# than ##contig must be identical in all files (checked); ##contig lines missing from the header are added (without a length).
-hdr_sig() { bcftools view -h "$1" 2>/dev/null | grep -v '^##contig' | grep -v '^##bcftools' | { if command -v md5sum >/dev/null 2>&1; then md5sum; else md5; fi; } | awk '{print $1}'; }
-REF_SIG=$(hdr_sig "${FILES[0]}")
+# stops when the per-chromosome headers carry no ##contig lines, which is allowed in a VCF and possible here. What must agree between
+# the files is the set of ##INFO / ##FORMAT / ##FILTER / ##ALT definitions (checked; a difference stops the script and is printed);
+# other header lines (file date, source, command line ...) may differ and the first file's are used. ##contig lines missing from
+# the header are added (without a length).
+defs() { bcftools view -h "$1" 2>/dev/null | grep -E '^##(INFO|FORMAT|FILTER|ALT)=' || true; }
+defs "${FILES[0]}" > "${OUTPUT_DIR}/.defs_first.txt"
 for f in "${FILES[@]}"; do
-    [[ "$(hdr_sig "${f}")" == "${REF_SIG}" ]] || { echo "the header of ${f} differs from the one of ${FILES[0]} (other than ##contig lines): not merging blindly" >&2; exit 1; }
+    defs "${f}" > "${OUTPUT_DIR}/.defs_this.txt"
+    if ! cmp -s "${OUTPUT_DIR}/.defs_first.txt" "${OUTPUT_DIR}/.defs_this.txt"; then
+        echo "the INFO/FORMAT/FILTER/ALT definitions of $(basename "${f}") differ from those of $(basename "${FILES[0]}"): not merging blindly. Differences (< first file, > this file):" >&2
+        diff "${OUTPUT_DIR}/.defs_first.txt" "${OUTPUT_DIR}/.defs_this.txt" | cut -c1-220 | sed -n '1,20p' >&2 || true
+        rm -f "${OUTPUT_DIR}/.defs_first.txt" "${OUTPUT_DIR}/.defs_this.txt"
+        exit 1
+    fi
 done
+rm -f "${OUTPUT_DIR}/.defs_first.txt" "${OUTPUT_DIR}/.defs_this.txt"
+N_META_DIFF=0
+for f in "${FILES[@]}"; do
+    [[ "$(bcftools view -h "${f}" 2>/dev/null | grep -v '^##contig' | grep -v '^##bcftools' | md5_pipe)" == "$(bcftools view -h "${FILES[0]}" 2>/dev/null | grep -v '^##contig' | grep -v '^##bcftools' | md5_pipe)" ]] || N_META_DIFF=$(( N_META_DIFF + 1 ))
+done
+[[ ${N_META_DIFF} -eq 0 ]] || echo "  note: ${N_META_DIFF} file(s) differ from the first in other header lines (e.g. file date / source / command); the first file's header is used"
 {
     bcftools view -h "${FILES[0]}" 2>/dev/null | sed -n '/^##/p'
     for c in ${CHROMS}; do
