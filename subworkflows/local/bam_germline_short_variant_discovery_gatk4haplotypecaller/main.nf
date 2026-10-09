@@ -129,7 +129,7 @@ workflow BAM_GERMLINE_SHORT_VARIANT_DISCOVERY_GATK4HAPLOTYPECALLER {
       .multiMap { name, label, vcf_path ->
           vcfs:   file(vcf_path)
           tbis:   file("${vcf_path}.tbi")
-          labels: "--resource:${name},${label} ${vcf_path}"
+          labels: "--resource:${name},${label} ${file(vcf_path).name}"   // the staged copy (a bare file name in the task dir): a gs:// path is not readable by GATK inside the container
       }
 
       known_snps   = ch_resources_snp.vcfs.toList()
@@ -140,7 +140,7 @@ workflow BAM_GERMLINE_SHORT_VARIANT_DISCOVERY_GATK4HAPLOTYPECALLER {
       .multiMap { name, label, vcf_path ->
           vcfs:   file(vcf_path)
           tbis:   file("${vcf_path}.tbi")
-          labels: "--resource:${name},${label} ${vcf_path}"
+          labels: "--resource:${name},${label} ${file(vcf_path).name}"   // the staged copy (a bare file name in the task dir): a gs:// path is not readable by GATK inside the container
       }
 
       known_indels   = ch_resources_indel.vcfs.toList()
