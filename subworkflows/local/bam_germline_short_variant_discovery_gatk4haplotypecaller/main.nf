@@ -17,6 +17,7 @@ include { GATK4_APPLYVQSR as GATK4_APPLYVQSR_SNP } from '../../../modules/nf-cor
 workflow BAM_GERMLINE_SHORT_VARIANT_DISCOVERY_GATK4HAPLOTYPECALLER {
   take:
     ch_bam_interval   // channel: [ val(meta), path(bam), path(bai), path(interval), path(dragstr_model) ]
+    ch_extra_gvcf   // channel: [ val(meta), path(gvcf), path(tbi) ]  existing genome-wide gVCFs (no BQSR / HaplotypeCaller), added to every shard's import
     ch_fasta   // channel: [ val(meta), path(fasta) ]
     ch_fai   // channel: [ val(meta), path(fai) ]
     ch_dict   // channel: [ val(meta), path(dict) ]
@@ -74,7 +75,14 @@ workflow BAM_GERMLINE_SHORT_VARIANT_DISCOVERY_GATK4HAPLOTYPECALLER {
       ch_sample_gvcf_tbi = GATK4_MERGEVCFS_GVCF.out.tbi
     }
 
-    // IF ONE MAPPER AND MARKDUP
+    // Existing genome-wide gVCFs (samplesheet rows with gvcf + gvcf_tbi, typically the germline control called once in an earlier
+    // run) go into every shard's import next to the batch's own shard gVCFs; GenomicsDBImport reads only the shard (-L) from them.
+    // A map is combined (not a list), so combine does not flatten it. Without any such row the lists are empty.
+    ch_extra = ch_extra_gvcf
+      .toList()
+      .map{ rows -> [ extra: [ gvcfs: rows.collect{ it[1] }, tbis: rows.collect{ it[2] }, samples: rows.collect{ it[0].sample } ] ] }
+      .ifEmpty( [ extra: [ gvcfs: [], tbis: [], samples: [] ] ] )
+
     ch_genomicsdbimport = GATK4_HAPLOTYPECALLER.out.vcf
       .join( GATK4_HAPLOTYPECALLER.out.tbi )
       .join( ch_bam_interval )
@@ -83,6 +91,10 @@ workflow BAM_GERMLINE_SHORT_VARIANT_DISCOVERY_GATK4HAPLOTYPECALLER {
         def m = meta[0].id =~ /.(\d+)$/
         def interval_id = m[0][1]
         [ [id: "${meta[0].run_id}.${interval_id}", run_id: meta[0].run_id ], gvcf, tbi, intervals, [], [] ]
+      }
+      .combine( ch_extra )
+      .map{ meta, gvcf, tbi, intervals, v, w, extra ->
+        [ meta, gvcf + extra.extra.gvcfs, tbi + extra.extra.tbis, intervals, v, w ]
       }
       GATK4_GENOMICSDBIMPORT( ch_genomicsdbimport, false, false, false )
 

@@ -252,7 +252,11 @@ workflow ASAP {
 
     // Germline short variant calling (Discovery): BAM -> BQSR -> HaplotypeCaller -> per-batch genotyping
     if ( params.run.bam_germline_short_variant_discovery ) {
-        BAM_GERMLINE_SHORT_VARIANT_DISCOVERY( ch_bam_bai, ch_split_intervals, ch_fasta, ch_fai, ch_dict )
+        // Samplesheet rows with gvcf + gvcf_tbi are existing per-sample gVCFs (e.g. the germline control, called once in an earlier
+        // run): they skip BQSR and HaplotypeCaller and join every batch's per-shard GenomicsDBImport.
+        ch_extra_gvcf = ch_input_type.gvcf
+            .map{ meta, gvcf, tbi -> [ meta, gvcf, tbi ] }
+        BAM_GERMLINE_SHORT_VARIANT_DISCOVERY( ch_bam_bai, ch_extra_gvcf, ch_split_intervals, ch_fasta, ch_fai, ch_dict )
         ch_versions = ch_versions.mix( BAM_GERMLINE_SHORT_VARIANT_DISCOVERY.out.versions )
 
         ch_germline_vcfs = BAM_GERMLINE_SHORT_VARIANT_DISCOVERY.out.vcf

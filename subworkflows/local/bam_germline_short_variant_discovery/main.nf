@@ -8,6 +8,7 @@ include { BAM_BASE_RECALIBRATION_GATK4 } from '../../../subworkflows/local/bam_b
 workflow BAM_GERMLINE_SHORT_VARIANT_DISCOVERY {
   take:
     ch_bam_bai  // channel: [ meta, path(bam), path(bai) ]
+    ch_extra_gvcf // channel: [ meta, path(gvcf), path(tbi) ]  existing genome-wide per-sample gVCFs, joined at genotyping only
     ch_intervals // channel: [ val(meta), path(interval_list) ]
     ch_fasta // channel: [ val(meta), path(fasta) ]
     ch_fai // channel: [ val(meta), path(fai) ]
@@ -43,7 +44,7 @@ workflow BAM_GERMLINE_SHORT_VARIANT_DISCOVERY {
             [ meta, bam, bai, interval_file, [] ]
           }
 
-      BAM_GERMLINE_SHORT_VARIANT_DISCOVERY_GATK4HAPLOTYPECALLER( ch_bam_bai_interval_bqsr, ch_fasta, ch_fai, ch_dict )
+      BAM_GERMLINE_SHORT_VARIANT_DISCOVERY_GATK4HAPLOTYPECALLER( ch_bam_bai_interval_bqsr, ch_extra_gvcf, ch_fasta, ch_fai, ch_dict )
       ch_versions = ch_versions.mix( BAM_GERMLINE_SHORT_VARIANT_DISCOVERY_GATK4HAPLOTYPECALLER.out.versions )
 
       ch_germline_vcfs = ch_germline_vcfs.mix( BAM_GERMLINE_SHORT_VARIANT_DISCOVERY_GATK4HAPLOTYPECALLER.out.vcf )
