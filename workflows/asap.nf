@@ -176,15 +176,21 @@ workflow ASAP {
 
     // Convert bam files to cram files (for backup). Own toggle params.run.bam_convert_to_cram; a run.config without it keeps the
     // conversion on (the behaviour before the toggle existed).
+    // BAM and CRAM rows of the samplesheet are left out of the CRAM conversion and the post-mapping QC (they already exist, mostly with their
+    // CRAM and stats, from an earlier ASAP run) unless params.run.bam_input_cram_and_qc is true. Samples that start from FASTQ always get both.
+    ch_bam_bai_cram_qc = params.run.bam_input_cram_and_qc == true
+        ? ch_bam_bai
+        : ch_bam_bai.filter{ meta, _bam, _bai -> !( meta.data_type in [ 'bam', 'cram' ] ) }
+
     if ( params.run.bam_convert_to_cram != false && ( params.run.fastq_align || params.run.bam_markduplicates ) ) {
-        BAM_CONVERT_TO_CRAM( ch_bam_bai, ch_fasta, ch_fai )
+        BAM_CONVERT_TO_CRAM( ch_bam_bai_cram_qc, ch_fasta, ch_fai )
         ch_versions = ch_versions.mix( BAM_CONVERT_TO_CRAM.out.versions.first() )
         ch_cram_crai = BAM_CONVERT_TO_CRAM.out.cram_crai
     }
 
     // POST MAPPING
     if ( params.run.bam_qc_post_mapping ) {
-        BAM_QC_POST_MAPPING( ch_bam_bai, ch_fasta, ch_fai, ch_dict )
+        BAM_QC_POST_MAPPING( ch_bam_bai_cram_qc, ch_fasta, ch_fai, ch_dict )
         ch_versions = ch_versions.mix( BAM_QC_POST_MAPPING.out.versions )
     }
 
