@@ -2,10 +2,11 @@ process GATK4_VARIANTRECALIBRATOR {
     tag "$meta.id"
     label 'process_low'
 
-    // conda "bioconda::gatk4=4.6.2.0"
+    // conda "bioconda::gatk4=4.7.0.0"
+    // Full broadinstitute/gatk image (not gatk4-lite): see containers.config
     container "${workflow.containerEngine in ['singularity', 'apptainer'] && !task.ext.singularity_pull_docker_container
-        ? params.containers.gatk4
-        : params.containers.gatk4_registry}"
+        ? params.containers.gatk4_full
+        : params.containers.gatk4_full_registry}"
 
     input:
     tuple val(meta), path(vcf), path(tbi) // input vcf and tbi of variants to recalibrate
