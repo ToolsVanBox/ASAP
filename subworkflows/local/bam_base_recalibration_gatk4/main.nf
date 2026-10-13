@@ -17,6 +17,7 @@ include { BAM_MERGE } from '../../../subworkflows/local/bam_merge/main.nf'
 workflow BAM_BASE_RECALIBRATION_GATK4 {
   take:
     ch_bam_interval   // channel: [ val(meta), path(bam), path(bai), path(interval) ]
+    ch_shard_count   // channel (value): number of interval shards; lets a sample's tables be gathered when ITS shards are done
     ch_fasta   // channel: [ val(meta), path(fasta) ]
     ch_fai   // channel: [ val(meta), path(fai) ]
     ch_dict   // channel: [ val(meta), path(dict) ]
@@ -48,14 +49,17 @@ workflow BAM_BASE_RECALIBRATION_GATK4 {
     GATK4_BASERECALIBRATOR( ch_bam_interval, fasta, fai, dict, known_sites, known_sites_tbi )
     ch_versions = ch_versions.mix( GATK4_BASERECALIBRATOR.out.versions )
 
-    // 2. one table per sample. Shard ids are "<sample...>.<shard number>"
+    // 2. one table per sample. Shard ids are "<sample...>.<shard number>".
+    // groupKey(sample, number of shards) releases a sample's tables as soon as ITS shards are done. A plain groupTuple() would hold
+    // every sample back until the last BaseRecalibrator task of the whole batch had finished.
     ch_shard_tables = GATK4_BASERECALIBRATOR.out.table
-      .map{ meta, table ->
-        [ meta.id.replaceAll(/\.\d+$/, ""), table ]
+      .combine( ch_shard_count )
+      .map{ meta, table, n_shards ->
+        [ groupKey( meta.id.replaceAll(/\.\d+$/, ""), n_shards ), table ]
       }
       .groupTuple()
       .map{ sample_key, tables ->
-        [ [ id: sample_key ], tables ]
+        [ [ id: sample_key.getGroupTarget() ], tables ]
       }
 
     GATK4_GATHERBQSRREPORTS( ch_shard_tables )
@@ -95,10 +99,14 @@ workflow BAM_BASE_RECALIBRATION_GATK4 {
     // optional: merged genome-wide BQSR BAM, not used downstream (see params.publish_bqsr_bam)
     if ( params.publish_bqsr_bam ) {
       ch_bqsr_interval_bams = GATK4_APPLYBQSR.out.bam
-        .map{ meta, bam ->
-          [ meta - meta.subMap("interval") + [ id: meta.id.replaceAll(/\.\d+\.bqsr$/, ".bqsr") ], bam ]
+        .combine( ch_shard_count )
+        .map{ meta, bam, n_shards ->
+          [ groupKey( meta - meta.subMap("interval") + [ id: meta.id.replaceAll(/\.\d+\.bqsr$/, ".bqsr") ], n_shards ), bam ]
         }
         .groupTuple()
+        .map{ key, bams ->
+          [ key.getGroupTarget(), bams ]
+        }
 
       BAM_MERGE( ch_bqsr_interval_bams, ch_fasta, ch_fai )
       ch_versions = ch_versions.mix( BAM_MERGE.out.versions )

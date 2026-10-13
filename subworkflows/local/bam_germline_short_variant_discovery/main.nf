@@ -25,6 +25,15 @@ workflow BAM_GERMLINE_SHORT_VARIANT_DISCOVERY {
 
     if ( tool == "gatk4haplotypecaller" ) {
 
+      // How many shards a sample has and how many samples the batch has. groupKey needs them to release a group (the shards of ONE
+      // sample, or the samples of ONE shard) as soon as it is complete. A plain groupTuple() releases nothing until every task
+      // upstream of it, for all samples and shards, has finished (found in the Google Cloud run of 2026-10-11, notes section AAB).
+      // Both are counted from the channels themselves, so they cannot disagree with the work that really exists. They travel as
+      // their own value channels and NOT inside meta: meta is part of every task's cache hash, so a changed meta would stop -resume
+      // from reusing the work of a run made before this change.
+      ch_shard_count = ch_intervals.count()
+      ch_sample_count = ch_bam_bai.count()
+
       ch_bam_bai_interval = ch_bam_bai
         .combine( ch_intervals )
         .map{ meta, bam, bai, meta2, interval_file ->
@@ -35,7 +44,7 @@ workflow BAM_GERMLINE_SHORT_VARIANT_DISCOVERY {
             [ meta, bam, bai, interval_file ]
           }
 
-      BAM_BASE_RECALIBRATION_GATK4( ch_bam_bai_interval, ch_fasta, ch_fai, ch_dict )
+      BAM_BASE_RECALIBRATION_GATK4( ch_bam_bai_interval, ch_shard_count, ch_fasta, ch_fai, ch_dict )
       ch_versions = ch_versions.mix( BAM_BASE_RECALIBRATION_GATK4.out.versions )
 
       // one recalibrated BAM per interval shard, straight into HaplotypeCaller (no merge + re-scatter)
@@ -44,7 +53,7 @@ workflow BAM_GERMLINE_SHORT_VARIANT_DISCOVERY {
             [ meta, bam, bai, interval_file, [] ]
           }
 
-      BAM_GERMLINE_SHORT_VARIANT_DISCOVERY_GATK4HAPLOTYPECALLER( ch_bam_bai_interval_bqsr, ch_extra_gvcf, ch_fasta, ch_fai, ch_dict )
+      BAM_GERMLINE_SHORT_VARIANT_DISCOVERY_GATK4HAPLOTYPECALLER( ch_bam_bai_interval_bqsr, ch_extra_gvcf, ch_shard_count, ch_sample_count, ch_fasta, ch_fai, ch_dict )
       ch_versions = ch_versions.mix( BAM_GERMLINE_SHORT_VARIANT_DISCOVERY_GATK4HAPLOTYPECALLER.out.versions )
 
       ch_germline_vcfs = ch_germline_vcfs.mix( BAM_GERMLINE_SHORT_VARIANT_DISCOVERY_GATK4HAPLOTYPECALLER.out.vcf )
