@@ -3,6 +3,7 @@
 
 // Include local subworkflows
 include { VCF_GERMLINE_SHORT_VARIANT_FILTRATION_GATK4 } from '../../../subworkflows/local/vcf_germline_short_variant_filtration_gatk4/main'
+include { VCF_GERMLINE_SHORT_VARIANT_FILTRATION_BCFTOOLS } from '../../../subworkflows/local/vcf_germline_short_variant_filtration_bcftools/main'
 
 // Include nf-core modules
 
@@ -19,6 +20,13 @@ workflow VCF_GERMLINE_SHORT_VARIANT_FILTRATION {
     ch_tbi = Channel.empty()
 
     def tool = params.vcf_germline_short_variant_filtration.tool.toLowerCase()
+    def flag_mode = params.vcf_germline_short_variant_filtration.genotype_flag_mode
+    if ( !( flag_mode in ['gatk', 'new'] ) ) {
+      error "vcf_germline_short_variant_filtration.genotype_flag_mode must be 'gatk' or 'new', not '${flag_mode}'"
+    }
+    if ( flag_mode == 'new' && tool != 'bcftools' ) {
+      error "vcf_germline_short_variant_filtration.genotype_flag_mode = 'new' (GT_NoCall, no PASS on no-calls) needs tool = 'bcftools'; GATK4 cannot write it"
+    }
 
     if ( tool == "gatk4" ) {
 
@@ -27,6 +35,15 @@ workflow VCF_GERMLINE_SHORT_VARIANT_FILTRATION {
 
       ch_vcfs = ch_vcfs.mix( VCF_GERMLINE_SHORT_VARIANT_FILTRATION_GATK4.out.vcf )
       ch_tbi = ch_tbi.mix( VCF_GERMLINE_SHORT_VARIANT_FILTRATION_GATK4.out.tbi )
+    }
+
+    else if ( tool == "bcftools" ) {
+
+      VCF_GERMLINE_SHORT_VARIANT_FILTRATION_BCFTOOLS( ch_vcf_tbi )
+      ch_versions = ch_versions.mix( VCF_GERMLINE_SHORT_VARIANT_FILTRATION_BCFTOOLS.out.versions )
+
+      ch_vcfs = ch_vcfs.mix( VCF_GERMLINE_SHORT_VARIANT_FILTRATION_BCFTOOLS.out.vcf )
+      ch_tbi = ch_tbi.mix( VCF_GERMLINE_SHORT_VARIANT_FILTRATION_BCFTOOLS.out.tbi )
     }
 
     else {
