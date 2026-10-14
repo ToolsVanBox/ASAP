@@ -9,6 +9,7 @@ include { GATK4_COMBINEGVCFS } from '../../../modules/nf-core/gatk4/combinegvcfs
 include { GATK4_GENOTYPEGVCFS } from '../../../modules/nf-core/gatk4/genotypegvcfs/main'                                              
 include { GATK4_GENOMICSDBIMPORT } from '../../../modules/nf-core/gatk4/genomicsdbimport/main'
 include { BCFTOOLS_SORT } from '../../../modules/nf-core/bcftools/sort/main'
+include { BCFTOOLS_SITES_ONLY } from '../../../modules/local/bcftools/sites_only/main'
 include { GATK4_VARIANTRECALIBRATOR as GATK4_VARIANTRECALIBRATOR_INDEL } from '../../../modules/nf-core/gatk4/variantrecalibrator/main'
 include { GATK4_VARIANTRECALIBRATOR as GATK4_VARIANTRECALIBRATOR_SNP } from '../../../modules/nf-core/gatk4/variantrecalibrator/main'
 include { GATK4_APPLYVQSR as GATK4_APPLYVQSR_INDEL } from '../../../modules/nf-core/gatk4/applyvqsr/main'
@@ -160,10 +161,19 @@ workflow BAM_GERMLINE_SHORT_VARIANT_DISCOVERY_GATK4HAPLOTYPECALLER {
       ch_vqsr = GATK4_MERGEVCFS_GENOTYPEGVCFS.out.vcf
         .join( GATK4_MERGEVCFS_GENOTYPEGVCFS.out.tbi )
 
-      GATK4_VARIANTRECALIBRATOR_INDEL( ch_vqsr, known_indels, known_indels_tbi, known_indels_labels, fasta, fai, dict )
+      // VariantRecalibrator reads only the INFO annotations, so it gets the VCF without genotypes (much less to parse); ApplyVQSR below
+      // still takes the full VCF (ch_vqsr). Switch: params.bam_germline_short_variant_discovery.vqsr_sites_only.
+      ch_vqsr_train = ch_vqsr
+      if ( params.bam_germline_short_variant_discovery.vqsr_sites_only ) {
+        BCFTOOLS_SITES_ONLY( ch_vqsr )
+        ch_versions = ch_versions.mix( BCFTOOLS_SITES_ONLY.out.versions )
+        ch_vqsr_train = BCFTOOLS_SITES_ONLY.out.vcf.join( BCFTOOLS_SITES_ONLY.out.tbi )
+      }
+
+      GATK4_VARIANTRECALIBRATOR_INDEL( ch_vqsr_train, known_indels, known_indels_tbi, known_indels_labels, fasta, fai, dict )
       ch_versions = ch_versions.mix( GATK4_VARIANTRECALIBRATOR_INDEL.out.versions )
 
-      GATK4_VARIANTRECALIBRATOR_SNP( ch_vqsr, known_snps, known_snps_tbi, known_snps_labels, fasta, fai, dict )
+      GATK4_VARIANTRECALIBRATOR_SNP( ch_vqsr_train, known_snps, known_snps_tbi, known_snps_labels, fasta, fai, dict )
       ch_versions = ch_versions.mix( GATK4_VARIANTRECALIBRATOR_SNP.out.versions )
 
       ch_applyvqsr_snp = ch_vqsr
