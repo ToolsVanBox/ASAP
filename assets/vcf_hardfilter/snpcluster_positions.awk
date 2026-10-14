@@ -6,6 +6,7 @@
 #   scan V from its first record: while V[first].pos <= pos and first+N-1 < |V|: if V[first+N-1].pos - V[first].pos < W -> flagged.
 #   (The run of N SNPs need not contain the current record: a lone SNP next to a cluster is flagged too, exactly as GATK does.)
 # A record is a SNP (htsjdk isSNP) when REF is one base and every ALT allele is one base, the spanning-deletion allele '*' included.
+# A reference-only record (ALT '.', as in Re-genotyping with --include-non-variant-sites) is no variant and no SNP.
 # bcftools %TYPE is not used: it calls 'C,*' SNP,OVERLAP. Checked on a whole-genome Discovery VCF: 0 differences to GATK
 # (audit/tools/vf_equiv). Plain awk only (the bcftools container's awk is busybox).
 BEGIN { FS = OFS = "\t"; if (N == "") N = 3; if (W == "") W = 10; n = 0; chrom = "" }
@@ -31,7 +32,7 @@ function flush(   i, lo, hi, first, p, cnt, ok) {
     C = $1
     na = split($4, alt, ",")
     snp = 0
-    if (length($3) == 1) snp = 1
+    if (length($3) == 1 && $4 != ".") snp = 1
     for (k = 1; k <= na && snp; k++) { if (length(alt[k]) != 1) snp = 0 }
     if (snp) { n++; P[n] = $2 + 0; R[n] = $3; A[n] = $4 }
 }

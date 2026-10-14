@@ -21,11 +21,11 @@ workflow VCF_GERMLINE_SHORT_VARIANT_FILTRATION {
 
     def tool = params.vcf_germline_short_variant_filtration.tool.toLowerCase()
     def flag_mode = params.vcf_germline_short_variant_filtration.genotype_flag_mode
-    if ( !( flag_mode in ['gatk', 'new'] ) ) {
-      error "vcf_germline_short_variant_filtration.genotype_flag_mode must be 'gatk' or 'new', not '${flag_mode}'"
+    if ( !( flag_mode in ['gatk', 'humanreadable'] ) ) {
+      error "vcf_germline_short_variant_filtration.genotype_flag_mode must be 'gatk' or 'humanreadable', not '${flag_mode}'"
     }
-    if ( flag_mode == 'new' && tool != 'bcftools' ) {
-      error "vcf_germline_short_variant_filtration.genotype_flag_mode = 'new' (GT_NoCall, no PASS on no-calls) needs tool = 'bcftools'; GATK4 cannot write it"
+    if ( flag_mode == 'humanreadable' && tool != 'bcftools' ) {
+      error "vcf_germline_short_variant_filtration.genotype_flag_mode = 'humanreadable' (GT_NoCall, no PASS on no-calls) needs tool = 'bcftools'; GATK4 cannot write it. With tool = 'GATK4' also set genotype_flag_mode = 'gatk'"
     }
 
     if ( tool == "gatk4" ) {

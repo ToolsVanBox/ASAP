@@ -1,10 +1,10 @@
 # apply_labels.awk - (1) add SnpCluster to the FILTER of the records listed in a flag file; (2) write FORMAT/FT per genotype.
-# stdin: VCF text.   -v flags=<file CHROM POS REF ALT, may be empty or ""> -v dp=5 -v gq=20 -v geno=1|0 -v ft_mode=gatk|new
+# stdin: VCF text.   -v flags=<file CHROM POS REF ALT, may be empty or ""> -v dp=5 -v gq=20 -v geno=1|0 -v ft_mode=gatk|humanreadable
 # geno=0: no genotype labels at all.
 # ft_mode=gatk reproduces GATK VariantFiltration exactly (checked on a whole-genome Discovery VCF, 0 differences): the genotype filters skip
 #   no-call genotypes; FORMAT/FT is written only in records where at least one genotype fails; there every genotype gets PASS or the failing
 #   names (GT_LowDP;GT_LowGQ), no-calls get PASS.
-# ft_mode=new: FT on every record; a no-call gets GT_NoCall, a real call that passes gets PASS, a failing one its names.
+# ft_mode=humanreadable: FT on every record; a no-call gets GT_NoCall, a real call that passes gets PASS, a failing one its names.
 # A missing DP or GQ (.) never fails. Plain awk only (the bcftools container's awk is busybox: no parenthesised 'in' tests).
 BEGIN {
     FS = OFS = "\t"
@@ -44,7 +44,7 @@ BEGIN {
             split($s, g, ":")
             lab = ""
             if (g[iGT] !~ /[0-9]/) {
-                if (ft_mode == "new") lab = "GT_NoCall"
+                if (ft_mode == "humanreadable") lab = "GT_NoCall"
                 else lab = "PASS"
             } else {
                 if (iDP > 0 && g[iDP] != "." && g[iDP] != "" && g[iDP] + 0 < dp) lab = "GT_LowDP"
@@ -57,7 +57,7 @@ BEGIN {
             }
             L[s] = lab
         }
-        if (ft_mode == "new" || anyfail) {
+        if (ft_mode == "humanreadable" || anyfail) {
             $9 = $9 ":FT"
             for (s = 10; s <= NF; s++) $s = $s ":" L[s]
         }

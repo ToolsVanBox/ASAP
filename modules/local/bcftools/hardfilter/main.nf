@@ -6,7 +6,7 @@ process BCFTOOLS_HARDFILTER {
     //    -m+ adds to the existing FILTER (the VQSR labels stay; PASS is replaced). A missing annotation does not fail a filter (as in GATK).
     //  - SnpCluster: bcftools has no such filter; assets/vcf_hardfilter/snpcluster_positions.awk applies GATK's rule (see that file).
     //  - genotype labels (FORMAT/FT): assets/vcf_hardfilter/apply_labels.awk. ft_mode "gatk" = exactly what GATK writes (PASS on no-calls);
-    //    "new" = GT_NoCall on no-calls, PASS only on real calls, FT on every record.
+    //    "humanreadable" = GT_NoCall on no-calls, PASS only on real calls, FT on every record.
     tag "$meta.id"
     label 'process_low'
 
