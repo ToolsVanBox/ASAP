@@ -9,6 +9,7 @@ process SMURF {
   input:
     tuple val(meta), path(vcf), path(tbi), path(bams), path(bai)    
     path( config )
+    path( blacklist_files )   // files the config's `blacklist` line names by bare file name (genomes.<genome>.smurf_blacklist); [] = none
 
   output:
     tuple val(meta), path("*SMuRF.vcf"), emit: smurf_vcf

@@ -19,19 +19,8 @@ workflow VCF_SHORT_VARIANT_ANNOTATION {
     ch_versions = Channel.empty()
     ch_annotated_vcf_tbi = Channel.empty()
 
-    def snpeff_db = params.genomes[params.genome].snpeff_db
-    def snpeff_cache = file( params.genomes[params.genome].snpeff_cache, checkIfExists: true )
-
-    def vep_species = params.genomes[params.genome].vep_species
-    def vep_cache_version = params.genomes[params.genome].vep_cache_version
-    def vep_cache_dir = file( params.genomes[params.genome].vep_cache_dir, checkIfExists: true )
-    ch_vep_cache_dir = Channel.value( vep_cache_dir )
-      .map{ vep_cache -> [ [ id:'vep_cache_dir' ], vep_cache ] }
-
-    ch_snpeff_cache = Channel.value( snpeff_cache )
-          .map{ cache -> [ [ id:'snpeff_cache' ], cache ] }
-
     def tool = params.vcf_short_variant_annotation.tool.toLowerCase()
+    def genome_resources = params.genomes[params.genome]
 
     // Germline VCFs are named after the file they come from (<run>.vqsr.hardfiltered.vcf.gz -> id <run>.vqsr.hardfiltered), so
     // the annotated file's name keeps the list of stages applied so far (<run>.vqsr.hardfiltered.vep.vcf.gz), and so do the
@@ -41,6 +30,12 @@ workflow VCF_SHORT_VARIANT_ANNOTATION {
     }
 
     if ( tool == "snpeff" ) {
+      // only read when SnpEff is the tool (a genome without a SnpEff resource, e.g. mm39, does not have to define these keys)
+      def snpeff_db = genome_resources.snpeff_db
+      def snpeff_cache = file( genome_resources.snpeff_cache, checkIfExists: true )
+      def ch_snpeff_cache = Channel.value( snpeff_cache )
+        .map{ cache -> [ [ id:'snpeff_cache' ], cache ] }
+
       ch_snpeff_vcf = ch_vcf_named.map{ meta, vcf ->
         meta = meta + [ann: "snpeff" ]
         meta.id = meta.id+".snpeff"
@@ -52,6 +47,13 @@ workflow VCF_SHORT_VARIANT_ANNOTATION {
     }
 
     else if ( tool == "vep" ) {
+      def vep_species = genome_resources.vep_species
+      def vep_assembly = genome_resources.vep_assembly ?: params.genome   // VEP --assembly; defaults to the genome name (GRCh38)
+      def vep_cache_version = genome_resources.vep_cache_version
+      def vep_cache_dir = file( genome_resources.vep_cache_dir, checkIfExists: true )
+      def ch_vep_cache_dir = Channel.value( vep_cache_dir )
+        .map{ vep_cache -> [ [ id:'vep_cache_dir' ], vep_cache ] }
+
       // VEP is slow (every transcript of every record), so the VCF is cut into vep_chunks consecutive chunks, the chunks are
       // annotated in parallel and then concatenated again in the original order. The chunks are plain VCFs (also avoids VEP's
       // broken-pipe error on gzipped input). A small VCF gets fewer chunks (vep_min_chunk_records per chunk at least).
@@ -69,9 +71,9 @@ workflow VCF_SHORT_VARIANT_ANNOTATION {
         }
       }
       ch_vep_cache = ch_vep_cache_dir.map{ meta, cache_dir -> cache_dir }
-      ch_plugin_files = Channel.value( files("${params.genomes[params.genome].vep_cache_dir}/*") )
+      ch_plugin_files = Channel.value( files("${genome_resources.vep_cache_dir}/*") )
 
-      ENSEMBLVEP_VEP( ch_vep_chunks, params.genome, vep_species, vep_cache_version, ch_vep_cache, ch_fasta, ch_plugin_files )
+      ENSEMBLVEP_VEP( ch_vep_chunks, vep_assembly, vep_species, vep_cache_version, ch_vep_cache, ch_fasta, ch_plugin_files )
       ch_versions = ch_versions.mix( ENSEMBLVEP_VEP.out.versions )
 
       // all chunks of one VCF together (groupKey knows how many to wait for), in chunk order

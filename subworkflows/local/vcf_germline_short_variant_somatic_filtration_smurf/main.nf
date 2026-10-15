@@ -24,6 +24,8 @@ workflow VCF_GERMLINE_SHORT_VARIANT_SOMATIC_FILTRATION_SMURF {
     ch_versions = Channel.empty()
     
     def config = file( params.genomes[params.genome].smurf_config, checkIfExists: true )
+    // blacklist files that the config names by bare file name: staged into every SMuRF task, so no path inside the container is needed
+    def blacklist_files = ( params.genomes[params.genome].smurf_blacklist ?: [] ).collect{ f -> file( f, checkIfExists: true ) }
      
     ch_input = ch_vcf_tbi
       .map{ meta, vcf, tbi ->
@@ -86,7 +88,7 @@ workflow VCF_GERMLINE_SHORT_VARIANT_SOMATIC_FILTRATION_SMURF {
           [ meta, vcf_file, tbi, bam, bai ]
       }
 
-      SMURF( ch_smurf, config )
+      SMURF( ch_smurf, config, blacklist_files )
 
       ch_filtered_vcfs = SMURF.out.smurf_filtered_vcf
         .map{ meta, vcf_file -> 

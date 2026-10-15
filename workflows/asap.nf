@@ -66,6 +66,30 @@ workflow ASAP {
         error "params.run.bam_germline_short_variant_discovery and params.run.vcf_germline_regenotyping are both true: Discovery (BAM to VCF and gVCFs) and Re-genotyping (gVCFs to a cohort VCF at curated positions) are separate runs, each with its own run.config and samplesheet"
     }
 
+    // Genome resources: the keys of a stage are required only when the stage is on, so a genome that has only some resources (mm39) works for the
+    // stages it covers and stops here, with a clear message, when a stage needs a human-only resource.
+    def genome_keys = [
+        [ 'run.bam_fingerprint',                          params.run.bam_fingerprint,                          [ 'haplotype', 'gatk_fingerprint_vcf' ] ],
+        [ 'bam_germline_short_variant_discovery.vqsr',    params.run.bam_germline_short_variant_discovery && params.bam_germline_short_variant_discovery.vqsr, [ 'known_vqsr_snp', 'known_vqsr_indel' ] ],
+        [ 'run.vcf_stratification_annotation',            params.run.vcf_stratification_annotation,            [ 'stratification_sets', 'stratification_gc_bins' ] ],
+        [ 'run.vcf_gnomad_annotation',                    params.run.vcf_gnomad_annotation,                    [ 'gnomad_common' ] ],
+        [ 'run.bam_germline_copy_number_discovery',       params.run.bam_germline_copy_number_discovery,       [ 'freec_chr_files', 'freec_mappability', 'freec_len' ] ],
+        [ 'run.bam_germline_structural_variant_discovery', params.run.bam_germline_structural_variant_discovery, [ 'gridss_blacklist', 'gridss_properties', 'gridss_repeatmaskerbed', 'gridss_viralreference', 'bwa' ] ],
+        [ 'run.bam_hla_type_calling',                     params.run.bam_hla_type_calling,                     [ 'lilac_dir', 'lilac_slice', 'lilac_chr_version' ] ],
+        [ 'run.vcf_germline_short_variant_somatic_filtration (SMuRF)', params.run.vcf_germline_short_variant_somatic_filtration, [ 'smurf_config' ] ],
+        [ 'run.vcf_short_variant_annotation (VEP)',       params.run.vcf_short_variant_annotation && params.vcf_short_variant_annotation.tool.toLowerCase() == 'vep', [ 'vep_species', 'vep_cache_version', 'vep_cache_dir' ] ],
+        [ 'run.vcf_short_variant_annotation (SnpEff)',    params.run.vcf_short_variant_annotation && params.vcf_short_variant_annotation.tool.toLowerCase() == 'snpeff', [ 'snpeff_db', 'snpeff_cache' ] ],
+    ]
+    genome_keys.each{ stage, is_on, keys ->
+        def missing = is_on ? keys.findAll{ k -> params.genomes[params.genome][k] == null } : []
+        if ( missing ) {
+            error "genome '${params.genome}' has no resource for ${stage}: missing genomes.${params.genome}.${missing.join(', genomes.' + params.genome + '.')} (configs/genomic_resources.config). Turn the stage off in the run.config or add the resource."
+        }
+    }
+    if ( params.genomes[params.genome].fasta.toString().contains('null/') ) {
+        error "genome '${params.genome}': the resource directory is not set (params.resource_dir / params.resource_dir_mm39 is null for this profile, see configs/nextflow.config)"
+    }
+
     ch_input = parseSampleSheet( Channel.fromSamplesheet("input") )
 
     ch_input_type = ch_input.branch{
