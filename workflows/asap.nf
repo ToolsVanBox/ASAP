@@ -71,7 +71,7 @@ workflow ASAP {
     def genome_keys = [
         [ 'run.bam_fingerprint',                          params.run.bam_fingerprint,                          [ 'haplotype', 'gatk_fingerprint_vcf' ] ],
         [ 'bam_germline_short_variant_discovery.vqsr',    params.run.bam_germline_short_variant_discovery && params.bam_germline_short_variant_discovery.vqsr, [ 'known_vqsr_snp', 'known_vqsr_indel' ] ],
-        [ 'run.vcf_stratification_annotation',            params.run.vcf_stratification_annotation,            [ 'stratification_sets', 'stratification_gc_bins' ] ],
+        [ 'run.vcf_stratification_annotation',            params.run.vcf_stratification_annotation,            [ 'stratification_sets' ] ],
         [ 'run.vcf_gnomad_annotation',                    params.run.vcf_gnomad_annotation,                    [ 'gnomad_common' ] ],
         [ 'run.bam_germline_copy_number_discovery',       params.run.bam_germline_copy_number_discovery,       [ 'freec_chr_files', 'freec_mappability', 'freec_len' ] ],
         [ 'run.bam_germline_structural_variant_discovery', params.run.bam_germline_structural_variant_discovery, [ 'gridss_blacklist', 'gridss_properties', 'gridss_repeatmaskerbed', 'gridss_viralreference', 'bwa' ] ],

@@ -15,7 +15,7 @@ process BCFTOOLS_ANNOTATE_STRATIFICATION {
     input:
     tuple val(meta), path(vcf), path(tbi), path(keys)
     val labels
-    tuple path(gc_bins), path(gc_bins_tbi)
+    tuple path(gc_bins), path(gc_bins_tbi)   // [ [], [] ] = no GC bins for this genome (e.g. mm39): INFO/GIAB_GC_BIN is then not written
 
     output:
     tuple val(meta), path("*.vcf.gz")    , emit: vcf
@@ -28,9 +28,10 @@ process BCFTOOLS_ANNOTATE_STRATIFICATION {
     script:
     def prefix = task.ext.prefix ?: "${meta.id}"
     def label_list = labels instanceof List ? labels : [ labels ]
+    def has_gc = gc_bins ? true : false
     """
     echo '##INFO=<ID=STRATIFICATION,Number=.,Type=String,Description="Genomic stratification regions that the REF span of the record overlaps by at least one base. Possible values: ${label_list.join(', ')}. Absent if none.">' > header_stratification.txt
-    echo '##INFO=<ID=GIAB_GC_BIN,Number=1,Type=String,Description="GC-content bin of the record (GIAB GRCh38_gc*_slop50 stratifications, overlaps between bins cut at the midpoint), e.g. gc30to55 = 30-55 percent GC. Absent if no bin covers it.">' > header_gc.txt
+    ${ has_gc ? """echo '##INFO=<ID=GIAB_GC_BIN,Number=1,Type=String,Description="GC-content bin of the record (GIAB GRCh38_gc*_slop50 stratifications, overlaps between bins cut at the midpoint), e.g. gc30to55 = 30-55 percent GC. Absent if no bin covers it.">' > header_gc.txt""" : '' }
 
     # keys: one row per record with at least one label (CHROM, POS, REF, ALT, labels), in sorted order; tabix needs bgzip
     zcat $keys > stratification_keys.tsv
@@ -46,8 +47,8 @@ process BCFTOOLS_ANNOTATE_STRATIFICATION {
     fi
 
     # (no --write-index: the bcftools 1.17 container's annotate does not accept it, so the index is made separately)
-    bcftools annotate -a $gc_bins -h header_gc.txt -c CHROM,FROM,TO,GIAB_GC_BIN \\
-        --threads ${task.cpus} -Oz -o ${prefix}.vcf.gz step1.bcf
+    ${ has_gc ? """bcftools annotate -a $gc_bins -h header_gc.txt -c CHROM,FROM,TO,GIAB_GC_BIN \\
+        --threads ${task.cpus} -Oz -o ${prefix}.vcf.gz step1.bcf""" : """bcftools view --threads ${task.cpus} -Oz -o ${prefix}.vcf.gz step1.bcf""" }
     bcftools index -t ${prefix}.vcf.gz
 
     # count the records themselves: the input's index may carry no record counts (GATK's own tabix indexes do not), and then

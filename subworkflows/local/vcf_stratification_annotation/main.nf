@@ -18,8 +18,9 @@ workflow VCF_STRATIFICATION_ANNOTATION {
 
     def sets = params.genomes[params.genome].stratification_sets
     def gc_bins = params.genomes[params.genome].stratification_gc_bins
-    if ( !sets || !gc_bins ) {
-      error "vcf_stratification_annotation is on, but genomes.${params.genome}.stratification_sets and/or stratification_gc_bins are not set (see configs/genomic_resources.config and prepare_stratification_resources.sh)"
+    // stratification_gc_bins is optional (human has GIAB's GC bins, mm39 has none): without it INFO/GIAB_GC_BIN is not written
+    if ( !sets ) {
+      error "vcf_stratification_annotation is on, but genomes.${params.genome}.stratification_sets is not set (see configs/genomic_resources.config and prepare_stratification_resources.sh)"
     }
     def labels = sets.collect{ pair -> pair[0] }
     if ( labels.unique().size() != labels.size() ) {
@@ -27,8 +28,8 @@ workflow VCF_STRATIFICATION_ANNOTATION {
     }
     // fail at start-up, with the file name, if a resource is missing
     def set_files = sets.collect{ pair -> file( pair[1], checkIfExists: true ) }
-    def gc_bins_file = file( gc_bins, checkIfExists: true )
-    def gc_bins_tbi = file( "${gc_bins}.tbi", checkIfExists: true )
+    def gc_bins_file = gc_bins ? file( gc_bins, checkIfExists: true ) : []
+    def gc_bins_tbi = gc_bins ? file( "${gc_bins}.tbi", checkIfExists: true ) : []
 
     ch_sets = Channel.value( [ labels, set_files ] )
     ch_gc_bins = Channel.value( [ gc_bins_file, gc_bins_tbi ] )
