@@ -23,7 +23,8 @@ INPUT=${INPUT:-mm10-blacklist.v2.bed.gz}          # mm10 BED (chr-style contig n
 CHAIN=${CHAIN:-mm10ToMm39.over.chain.gz}          # local file
 FAI=${FAI:-gs://pmc-box-pip-resources/resources/mm39/Mus_musculus.GRCm39.dna.primary_assembly.fa.fai}
 OUTPUT=${OUTPUT:-ENCODE_blacklist.bed.gz}         # local path or gs://
-MIN_MATCH=${MIN_MATCH:-0.95}                      # liftOver -minMatch: fraction of bases that must remap (liftOver default 0.95)
+MIN_MATCH=${MIN_MATCH:-0.5}                       # liftOver -minMatch: fraction of bases that must remap (liftOver's own default is 0.95). 0.5 for the
+                                                  # ENCODE mm10 blacklist v2: at 0.95, 75 big blocks (76 Mb of 239 Mb) did not lift; at 0.5 46 (53 Mb); at 0.1 41 (54 Mb)
 UNMAPPED_OUT=${UNMAPPED_OUT:-}                  # optional: where to keep the regions liftOver could not map (local path), for inspection
 LIFTOVER=${LIFTOVER:-liftOver}                    # the liftOver command; may be several words, e.g. "singularity exec /path/ucsc-liftover.sif liftOver"
 #### end CONFIG ####
