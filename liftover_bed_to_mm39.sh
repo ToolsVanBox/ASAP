@@ -8,7 +8,7 @@
 # the result is sorted (C locale, as the stratification stage needs), overlaps are merged, bgzipped and tabix-indexed.
 # It prints only counts: regions in, lifted, unmapped, dropped, bases before and after.
 #
-# Needs: liftOver (UCSC kent tools, on PATH), bedtools, bgzip, tabix, awk. Download once (needs internet; do this where you have it):
+# Needs: liftOver (UCSC kent tools, on PATH, or set LIFTOVER=...; the current UCSC binary needs glibc 2.34 - on an older system use the bioconda build, see below), bedtools, bgzip, tabix, awk. Download once (needs internet; do this where you have it):
 #   chain:    https://hgdownload.soe.ucsc.edu/goldenPath/mm10/liftOver/mm10ToMm39.over.chain.gz
 #   liftOver: https://hgdownload.soe.ucsc.edu/admin/exe/linux.x86_64/liftOver   (chmod +x)
 #   blacklist: https://github.com/Boyle-Lab/Blacklist/blob/master/lists/mm10-blacklist.v2.bed.gz.   Use the file from the repository's lists/ folder.
@@ -24,10 +24,11 @@ CHAIN=${CHAIN:-mm10ToMm39.over.chain.gz}          # local file
 FAI=${FAI:-gs://pmc-box-pip-resources/resources/mm39/Mus_musculus.GRCm39.dna.primary_assembly.fa.fai}
 OUTPUT=${OUTPUT:-ENCODE_blacklist.bed.gz}         # local path or gs://
 MIN_MATCH=${MIN_MATCH:-0.95}                      # liftOver -minMatch: fraction of bases that must remap (liftOver default 0.95)
+LIFTOVER=${LIFTOVER:-liftOver}                    # the liftOver command; may be several words, e.g. "singularity exec /path/ucsc-liftover.sif liftOver"
 #### end CONFIG ####
 
 fail() { echo "FAILED: $*" >&2; exit 1; }
-for t in liftOver bedtools bgzip tabix awk; do command -v "$t" >/dev/null 2>&1 || fail "$t not found on PATH"; done
+for t in ${LIFTOVER%% *} bedtools bgzip tabix awk; do command -v "$t" >/dev/null 2>&1 || fail "$t not found on PATH"; done
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/liftover.XXXXXX") || fail "cannot make a temp directory"
 trap 'rm -rf "$TMP"' EXIT
 
@@ -48,7 +49,8 @@ N_IN=$(wc -l < "$TMP/mm10.bed" | tr -d ' ')
 BASES_IN=$(awk 'BEGIN{FS=OFS="\t"}{s+=$3-$2}END{print s+0}' "$TMP/mm10.bed")
 grep -q '^chr' "$TMP/mm10.bed" || fail "$INPUT does not use chr-style contig names (chr1 ...): the mm10ToMm39 chain needs them"
 
-liftOver -minMatch="$MIN_MATCH" "$TMP/mm10.bed" "$CHAIN" "$TMP/lifted.bed" "$TMP/unmapped.bed" 2>/dev/null || fail "liftOver failed"
+$LIFTOVER -minMatch="$MIN_MATCH" "$TMP/mm10.bed" "$CHAIN" "$TMP/lifted.bed" "$TMP/unmapped.bed" 2> "$TMP/liftover.err" \
+  || { head -5 "$TMP/liftover.err" >&2; fail "liftOver failed (message above)"; }
 N_LIFT=$(wc -l < "$TMP/lifted.bed" | tr -d ' ')
 N_UNMAPPED=$(grep -vc '^#' "$TMP/unmapped.bed" || true)
 
