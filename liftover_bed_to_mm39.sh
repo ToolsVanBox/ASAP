@@ -24,6 +24,7 @@ CHAIN=${CHAIN:-mm10ToMm39.over.chain.gz}          # local file
 FAI=${FAI:-gs://pmc-box-pip-resources/resources/mm39/Mus_musculus.GRCm39.dna.primary_assembly.fa.fai}
 OUTPUT=${OUTPUT:-ENCODE_blacklist.bed.gz}         # local path or gs://
 MIN_MATCH=${MIN_MATCH:-0.95}                      # liftOver -minMatch: fraction of bases that must remap (liftOver default 0.95)
+UNMAPPED_OUT=${UNMAPPED_OUT:-}                  # optional: where to keep the regions liftOver could not map (local path), for inspection
 LIFTOVER=${LIFTOVER:-liftOver}                    # the liftOver command; may be several words, e.g. "singularity exec /path/ucsc-liftover.sif liftOver"
 #### end CONFIG ####
 
@@ -53,6 +54,8 @@ $LIFTOVER -minMatch="$MIN_MATCH" "$TMP/mm10.bed" "$CHAIN" "$TMP/lifted.bed" "$TM
   || { head -5 "$TMP/liftover.err" >&2; fail "liftOver failed (message above)"; }
 N_LIFT=$(wc -l < "$TMP/lifted.bed" | tr -d ' ')
 N_UNMAPPED=$(grep -vc '^#' "$TMP/unmapped.bed" || true)
+BASES_UNMAPPED=$(grep -v '^#' "$TMP/unmapped.bed" | awk 'BEGIN{FS=OFS="\t"}{s+=$3-$2}END{print s+0}')
+[ -n "$UNMAPPED_OUT" ] && cp "$TMP/unmapped.bed" "$UNMAPPED_OUT"
 
 # contig names -> the reference's spelling; drop contigs the reference does not have
 cut -f1 "$TMP/ref.fai" > "$TMP/contigs.txt"
@@ -70,7 +73,7 @@ BASES_OUT=$(awk 'BEGIN{FS=OFS="\t"}{s+=$3-$2}END{print s+0}' "$TMP/out.bed")
 bgzip -c "$TMP/out.bed" > "$TMP/out.bed.gz" && tabix -f -p bed "$TMP/out.bed.gz" || fail "bgzip / tabix failed"
 
 echo "mm10 regions in            : $N_IN ($BASES_IN bases)"
-echo "lifted to mm39             : $N_LIFT   (unmapped: $N_UNMAPPED)"
+echo "lifted to mm39             : $N_LIFT   (unmapped: $N_UNMAPPED regions, $BASES_UNMAPPED bases)"
 echo "dropped (contig not in .fai): $N_DROPPED"
 echo "written (merged)           : $N_OUT regions, $BASES_OUT bases"
 case "$OUTPUT" in
