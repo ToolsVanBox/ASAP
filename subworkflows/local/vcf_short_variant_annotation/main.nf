@@ -33,7 +33,7 @@ workflow VCF_SHORT_VARIANT_ANNOTATION {
       // only read when SnpEff is the tool (a genome without a SnpEff resource, e.g. mm39, does not have to define these keys)
       def snpeff_db = genome_resources.snpeff_db
       def snpeff_cache = file( genome_resources.snpeff_cache, checkIfExists: true )
-      def ch_snpeff_cache = Channel.value( snpeff_cache )
+      ch_snpeff_cache = Channel.value( snpeff_cache )
         .map{ cache -> [ [ id:'snpeff_cache' ], cache ] }
 
       ch_snpeff_vcf = ch_vcf_named.map{ meta, vcf ->
@@ -51,7 +51,7 @@ workflow VCF_SHORT_VARIANT_ANNOTATION {
       def vep_assembly = genome_resources.vep_assembly ?: params.genome   // VEP --assembly; defaults to the genome name (GRCh38)
       def vep_cache_version = genome_resources.vep_cache_version
       def vep_cache_dir = file( genome_resources.vep_cache_dir, checkIfExists: true )
-      def ch_vep_cache_dir = Channel.value( vep_cache_dir )
+      ch_vep_cache_dir = Channel.value( vep_cache_dir )
         .map{ vep_cache -> [ [ id:'vep_cache_dir' ], vep_cache ] }
 
       // VEP is slow (every transcript of every record), so the VCF is cut into vep_chunks consecutive chunks, the chunks are
