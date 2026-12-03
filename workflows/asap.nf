@@ -309,7 +309,9 @@ workflow ASAP {
 
     // Callable loci per sample, from the gVCFs made in this run and the gVCFs given in the samplesheet
     if ( params.run.callableloci ) {
-        GVCF_CALLABLE_LOCI( ch_called_gvcf_tbi.mix( ch_input_type.gvcf ), ch_fasta, ch_fai )
+        // the germline control(s) of the samplesheet, for the corrected callable table
+        ch_normals = ch_input.map{ row -> row[0] }.filter{ m -> m.sample_type == "normal" }.map{ m -> m.sample }.unique().toList()
+        GVCF_CALLABLE_LOCI( ch_called_gvcf_tbi.mix( ch_input_type.gvcf ), ch_fasta, ch_fai, ch_normals )
         ch_versions = ch_versions.mix( GVCF_CALLABLE_LOCI.out.versions )
     }
 
@@ -529,6 +531,10 @@ def checkSampleInputs( ch_input ) {
             def no_bam = given - with_bam - called
             if ( params.run.vcf_germline_short_variant_somatic_filtration && no_bam ) {
                 error "SMuRF (params.run.vcf_germline_short_variant_somatic_filtration) needs a BAM of every sample: no bam + bai for ${no_bam.join(', ')}"
+            }
+            def normals = metas.findAll{ m -> m.sample_type == "normal" }.collect{ m -> m.sample }.unique()
+            if ( params.run.callableloci && normals.size() != 1 ) {
+                log.warn "Callable loci: no germline-corrected tables, they need exactly one sample with sample_type 'normal' (found: ${normals.join(', ') ?: 'none'})"
             }
             if ( no_bam ) {
                 log.info "Samples given as a gVCF without a BAM (not in fingerprint or BAM QC): ${no_bam.join(', ')}"

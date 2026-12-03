@@ -4,7 +4,7 @@
 # State of a record (a reference block or a variant site), as in GATK 3 CallableLoci, from HaplotypeCaller's depth:
 #   NO_COVERAGE         DP is 0 or missing; also every base without a record
 #   LOW_COVERAGE        lowest depth (MIN_DP of a block, DP of a site) below min_dp
-#   EXCESSIVE_COVERAGE  DP (the median of a block) above max_dp
+#   EXCESSIVE_COVERAGE  DP (the median of a block) of max_dp or more (>=, as in GATK 3)
 #   CALLABLE            otherwise
 #   REF_N               the reference base is N (overrides the above)
 # POOR_MAPPING_QUALITY of GATK 3 cannot be derived: the gVCF depth counts only the reads HaplotypeCaller uses (MAPQ >= 20).
@@ -26,7 +26,7 @@ FILENAME == ARGV[2] { n = ++nn[$1]; ns[$1, n] = $2 + 0; ne[$1, n] = $3 + 0; next
         low = ($5 == "." || $5 == "") ? $4 : $5
         if ($4 == "." || $4 + 0 == 0) st = "NO_COVERAGE"
         else if (low + 0 < min_dp) st = "LOW_COVERAGE"
-        else if ($4 + 0 > max_dp) st = "EXCESSIVE_COVERAGE"
+        else if ($4 + 0 >= max_dp) st = "EXCESSIVE_COVERAGE"
         else st = "CALLABLE"
         emit(s, e, st); pos = e
     }
