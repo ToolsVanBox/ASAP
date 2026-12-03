@@ -18,9 +18,10 @@ include { GATK4_APPLYVQSR as GATK4_APPLYVQSR_SNP } from '../../../modules/nf-cor
 workflow BAM_GERMLINE_SHORT_VARIANT_DISCOVERY_GATK4HAPLOTYPECALLER {
   take:
     ch_bam_interval   // channel: [ val(meta), path(bam), path(bai), path(interval), path(dragstr_model) ]
-    ch_extra_gvcf   // channel: [ val(meta), path(gvcf), path(tbi) ]  existing genome-wide gVCFs (no BQSR / HaplotypeCaller), added to every shard's import
+    ch_gvcf_slices   // channel: [ val(meta), path(gvcf), path(tbi) ]  per-shard slices of given gVCFs (no BQSR / HaplotypeCaller); meta has sample, run_id, interval
+    ch_intervals   // channel: [ val(meta), path(interval_list) ]  one per shard, meta.id = shard
     ch_shard_count   // channel (value): number of interval shards; lets a sample's gVCFs be merged when ITS shards are done
-    ch_sample_count   // channel (value): number of samples that go through HaplotypeCaller; lets a shard's import start when ITS gVCFs are done
+    ch_sample_count   // channel (value): number of samples (HaplotypeCaller + given gVCFs); lets a shard's import start when ITS gVCFs are done
     ch_fasta   // channel: [ val(meta), path(fasta) ]
     ch_fai   // channel: [ val(meta), path(fai) ]
     ch_dict   // channel: [ val(meta), path(dict) ]
@@ -80,32 +81,23 @@ workflow BAM_GERMLINE_SHORT_VARIANT_DISCOVERY_GATK4HAPLOTYPECALLER {
       ch_sample_gvcf_tbi = GATK4_MERGEVCFS_GVCF.out.tbi
     }
 
-    // Existing genome-wide gVCFs (samplesheet rows with gvcf + gvcf_tbi, typically the germline control called once in an earlier
-    // run) go into every shard's import next to the batch's own shard gVCFs; GenomicsDBImport reads only the shard (-L) from them.
-    // A map is combined (not a list), so combine does not flatten it. Without any such row the lists are empty.
-    ch_extra = ch_extra_gvcf
-      .toList()
-      .map{ rows -> [ extra: [ gvcfs: rows.collect{ it[1] }, tbis: rows.collect{ it[2] }, samples: rows.collect{ it[0].sample } ] ] }
-      .ifEmpty( [ extra: [ gvcfs: [], tbis: [], samples: [] ] ] )
-
-    // One group per shard: all the samples' gVCFs of that shard. groupKey(shard, number of samples) starts a shard's import as soon as
-    // every sample has finished THAT shard; a plain groupTuple( by: 5 ) waited for every shard of every sample.
+    // One group per shard: all the samples' gVCFs of that shard, from HaplotypeCaller and from the slices of given gVCFs alike.
+    // groupKey(shard, number of samples) starts a shard's import as soon as every sample has THAT shard; a plain groupTuple( by: 5 )
+    // waited for every shard of every sample.
     ch_genomicsdbimport = GATK4_HAPLOTYPECALLER.out.vcf
       .join( GATK4_HAPLOTYPECALLER.out.tbi )
-      .join( ch_bam_interval )
+      .mix( ch_gvcf_slices )
       .combine( ch_sample_count )
-      .map{ meta, gvcf, tbi, bam, bai, interval, dragstr, n_samples ->
-        [ groupKey( meta.interval, n_samples ), meta, gvcf, tbi, interval ]
+      .map{ meta, gvcf, tbi, n_samples ->
+        [ groupKey( meta.interval, n_samples ), meta.run_id, gvcf, tbi ]
       }
       .groupTuple()
-      .map{ _shard, meta, gvcf, tbi, intervals ->
-        def m = meta[0].id =~ /.(\d+)$/
-        def interval_id = m[0][1]
-        [ [id: "${meta[0].run_id}.${interval_id}", run_id: meta[0].run_id ], gvcf, tbi, intervals[0], [], [] ]
+      .map{ shard_key, run_ids, gvcfs, tbis ->
+        [ shard_key.getGroupTarget().toString(), run_ids[0], gvcfs, tbis ]
       }
-      .combine( ch_extra )
-      .map{ meta, gvcf, tbi, intervals, v, w, extra ->
-        [ meta, gvcf + extra.extra.gvcfs, tbi + extra.extra.tbis, intervals, v, w ]
+      .combine( ch_intervals.map{ meta, interval_file -> [ meta.id.toString(), interval_file ] }, by: 0 )
+      .map{ shard, run_id, gvcfs, tbis, interval_file ->
+        [ [ id: "${run_id}.${shard}", run_id: run_id ], gvcfs, tbis, interval_file, [], [] ]
       }
       GATK4_GENOMICSDBIMPORT( ch_genomicsdbimport, false, false, false )
 

@@ -4,11 +4,12 @@
 // Include local subworkflows
 include { BAM_GERMLINE_SHORT_VARIANT_DISCOVERY_GATK4HAPLOTYPECALLER } from '../../../subworkflows/local/bam_germline_short_variant_discovery_gatk4haplotypecaller/main'
 include { BAM_BASE_RECALIBRATION_GATK4 } from '../../../subworkflows/local/bam_base_recalibration_gatk4/main'
+include { GVCF_SPLIT } from '../../../modules/local/gvcf/split/main'
 
 workflow BAM_GERMLINE_SHORT_VARIANT_DISCOVERY {
   take:
     ch_bam_bai  // channel: [ meta, path(bam), path(bai) ]
-    ch_extra_gvcf // channel: [ meta, path(gvcf), path(tbi) ]  existing genome-wide per-sample gVCFs, joined at genotyping only
+    ch_extra_gvcf // channel: [ meta, path(gvcf), path(tbi) ]  existing genome-wide per-sample gVCFs: sliced per shard, joined at genotyping
     ch_intervals // channel: [ val(meta), path(interval_list) ]
     ch_fasta // channel: [ val(meta), path(fasta) ]
     ch_fai // channel: [ val(meta), path(fai) ]
@@ -32,7 +33,23 @@ workflow BAM_GERMLINE_SHORT_VARIANT_DISCOVERY {
       // their own value channels and NOT inside meta: meta is part of every task's cache hash, so a changed meta would stop -resume
       // from reusing the work of a run made before this change.
       ch_shard_count = ch_intervals.count()
+      // samples per shard = those that go through HaplotypeCaller + those given as a gVCF (either may be none)
       ch_sample_count = ch_bam_bai.count()
+        .combine( ch_extra_gvcf.count() )
+        .map{ n_called, n_given -> n_called + n_given }
+
+      // Existing genome-wide gVCFs (samplesheet rows gvcf + gvcf_tbi) are cut into the same shards as HaplotypeCaller's output
+      GVCF_SPLIT( ch_extra_gvcf, ch_intervals.map{ meta, interval_file -> interval_file }.collect() )
+      ch_versions = ch_versions.mix( GVCF_SPLIT.out.versions.first() )
+
+      ch_gvcf_slices = GVCF_SPLIT.out.slices
+        .flatMap{ meta, gvcfs, tbis ->
+          def tbi_by_name = [ tbis ].flatten().collectEntries{ tbi -> [ tbi.name, tbi ] }
+          [ gvcfs ].flatten().collect{ gvcf ->
+            def shard = ( gvcf.name =~ /\.(\d+)\.g\.vcf\.gz$/ )[0][1]
+            [ [ id: "${meta.sample}.${shard}", sample: meta.sample, run_id: meta.run_id, interval: shard ], gvcf, tbi_by_name["${gvcf.name}.tbi".toString()] ]
+          }
+        }
 
       ch_bam_bai_interval = ch_bam_bai
         .combine( ch_intervals )
@@ -53,7 +70,7 @@ workflow BAM_GERMLINE_SHORT_VARIANT_DISCOVERY {
             [ meta, bam, bai, interval_file, [] ]
           }
 
-      BAM_GERMLINE_SHORT_VARIANT_DISCOVERY_GATK4HAPLOTYPECALLER( ch_bam_bai_interval_bqsr, ch_extra_gvcf, ch_shard_count, ch_sample_count, ch_fasta, ch_fai, ch_dict )
+      BAM_GERMLINE_SHORT_VARIANT_DISCOVERY_GATK4HAPLOTYPECALLER( ch_bam_bai_interval_bqsr, ch_gvcf_slices, ch_intervals, ch_shard_count, ch_sample_count, ch_fasta, ch_fai, ch_dict )
       ch_versions = ch_versions.mix( BAM_GERMLINE_SHORT_VARIANT_DISCOVERY_GATK4HAPLOTYPECALLER.out.versions )
 
       ch_germline_vcfs = ch_germline_vcfs.mix( BAM_GERMLINE_SHORT_VARIANT_DISCOVERY_GATK4HAPLOTYPECALLER.out.vcf )

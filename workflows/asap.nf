@@ -91,8 +91,10 @@ workflow ASAP {
     }
 
     ch_input = parseSampleSheet( Channel.fromSamplesheet("input") )
+    checkSampleInputs( ch_input )
 
     ch_input_type = ch_input.branch{
+            companion: it[0].has_gvcf == true   // BAM of a sample that also has a gVCF: fingerprint and SMuRF only
             bam:   it[0].data_type == "bam"
             fastq: it[0].data_type == "fastq"
             cram: it[0].data_type == "cram"
@@ -218,9 +220,13 @@ workflow ASAP {
         ch_versions = ch_versions.mix( BAM_QC_POST_MAPPING.out.versions )
     }
 
+    // BAMs used to identify samples and to look at reads (fingerprint, SMuRF): the processed BAMs plus the BAMs given next to a gVCF.
+    // The latter go nowhere else (no MarkDuplicates, CRAM, QC, calling, copy number or structural variants).
+    ch_bam_bai_all = ch_bam_bai.mix( ch_input_type.companion )
+
     // FINGERPRINT
     if ( params.run.bam_fingerprint ) {
-        BAM_FINGERPRINT( ch_bam_bai, ch_fasta, ch_fai, ch_dict )
+        BAM_FINGERPRINT( ch_bam_bai_all, ch_fasta, ch_fai, ch_dict )
         ch_versions = ch_versions.mix( BAM_FINGERPRINT.out.versions )
     }
     
@@ -283,7 +289,8 @@ workflow ASAP {
     // Germline short variant calling (Discovery): BAM -> BQSR -> HaplotypeCaller -> per-batch genotyping
     if ( params.run.bam_germline_short_variant_discovery ) {
         // Samplesheet rows with gvcf + gvcf_tbi are existing per-sample gVCFs (e.g. the germline control, called once in an earlier
-        // run): they skip BQSR and HaplotypeCaller and join every batch's per-shard GenomicsDBImport.
+        // run, or a whole batch): they skip BQSR and HaplotypeCaller and are joined at the per-shard GenomicsDBImport. Discovery can
+        // start from gVCFs only.
         ch_extra_gvcf = ch_input_type.gvcf
             .map{ meta, gvcf, tbi -> [ meta, gvcf, tbi ] }
         BAM_GERMLINE_SHORT_VARIANT_DISCOVERY( ch_bam_bai, ch_extra_gvcf, ch_split_intervals, ch_fasta, ch_fai, ch_dict )
@@ -382,7 +389,7 @@ workflow ASAP {
                 }
             }
         
-        VCF_GERMLINE_SHORT_VARIANT_SOMATIC_FILTRATION( ch_germline_vcf_tbi, ch_bam_bai )
+        VCF_GERMLINE_SHORT_VARIANT_SOMATIC_FILTRATION( ch_germline_vcf_tbi, ch_bam_bai_all )
         ch_versions = ch_versions.mix( VCF_GERMLINE_SHORT_VARIANT_SOMATIC_FILTRATION.out.versions )
         
         // Define input for HLA type calling 
@@ -425,9 +432,26 @@ def parseSampleSheet( ch_csv ) {
         run_id = params.run_id
     }
 
+    // flatMap: a row with a BAM and a gVCF gives two entries
     ch_csv
-        .map{ meta, fastq_1, fastq_2, bam, bai, cram, crai, gvcf, gvcf_tbi, sample_type, platform ->
+        .flatMap{ meta, fastq_1, fastq_2, bam, bai, cram, crai, gvcf, gvcf_tbi, sample_type, platform ->
             meta = meta + [ run_id: run_id, sample_type: sample_type ]
+
+            if ( ( gvcf as boolean ) != ( gvcf_tbi as boolean ) ) {
+                error "Samplesheet row for sample '${meta.sample}': give both gvcf and gvcf_tbi, or neither"
+            }
+            // A gVCF may be accompanied by a BAM only (used for fingerprint and SMuRF; the gVCF is used for calling)
+            if ( gvcf && ( fastq_1 || fastq_2 || cram ) ) {
+                error "Samplesheet row for sample '${meta.sample}': a gvcf can only be combined with bam + bai, not with fastq or cram"
+            }
+            if ( gvcf && bam ) {
+                if ( !bai ) {
+                    error "Samplesheet row for sample '${meta.sample}': bam without bai"
+                }
+                return [ [ meta + [ id: bam.getBaseName(), data_type: "bam", has_gvcf: true ], bam, bai ],
+                         [ meta + [ id: meta.sample, data_type: "gvcf" ], gvcf, gvcf_tbi ] ]
+            }
+
             if ( fastq_1 && fastq_2 ) {
                 // Map per lane OLD WAY
 
@@ -441,7 +465,7 @@ def parseSampleSheet( ch_csv ) {
                 meta = meta + [ id: rg_id.toString() ]
                 meta = meta + [ read_group: read_group.toString() ]
                 meta = meta + [ data_type: "fastq" ]
-                return [ meta, [ fastq_1, fastq_2 ] ]
+                return [ [ meta, [ fastq_1, fastq_2 ] ] ]
             }
 
             // ToDo: Add statement that you can start with one fastq? Or create error
@@ -449,24 +473,56 @@ def parseSampleSheet( ch_csv ) {
             if ( bam ) {
                 meta = meta + [ id: bam.getBaseName() ]
                 meta = meta + [ data_type: "bam" ]
-                return [ meta, bam, bai ]
+                return [ [ meta, bam, bai ] ]
             }
 
             if ( cram ) {
                 meta = meta + [ id: cram.getBaseName() ]
                 meta = meta + [ data_type: "cram" ]
-                return [ meta, cram, crai ]
+                return [ [ meta, cram, crai ] ]
             }
 
-            // gVCF as input: Re-genotyping (stage 3). One row per gVCF; leave a sample out to exclude it.
+            // gVCF as input: Discovery or Re-genotyping (stage 3). One row per gVCF; leave a sample out to exclude it.
             if ( gvcf ) {
                 meta = meta + [ id: meta.sample ]
                 meta = meta + [ data_type: "gvcf" ]
-                return [ meta, gvcf, gvcf_tbi ]
+                return [ [ meta, gvcf, gvcf_tbi ] ]
             }
 
             // ToDo: Add statement makes sure that you don't have a combination that doesn't make sense: fastq + bam + cram within one row, for example 
             error "Samplesheet row for sample '${meta.sample}' has no input data: give fastq_1 + fastq_2, bam + bai, cram + crai or gvcf + gvcf_tbi"
+        }
+}
+
+// Checks that need all samplesheet rows at once
+def checkSampleInputs( ch_input ) {
+    ch_input
+        .map{ row -> row[0] }
+        .toList()
+        .subscribe{ metas ->
+            def given = metas.findAll{ m -> m.data_type == "gvcf" }.collect{ m -> m.sample }
+            def with_bam = metas.findAll{ m -> m.has_gvcf == true }.collect{ m -> m.sample }
+            def called = metas.findAll{ m -> m.data_type != "gvcf" && m.has_gvcf != true }.collect{ m -> m.sample }.unique()
+            def calling_run = params.run.bam_germline_short_variant_discovery || params.run.vcf_germline_regenotyping
+
+            def twice = given.countBy{ s -> s }.findAll{ s, n -> n > 1 }.keySet()
+            if ( calling_run && twice ) {
+                error "Samplesheet: more than one gVCF for sample(s) ${twice.join(', ')}"
+            }
+            def both = given.intersect( called )
+            if ( params.run.bam_germline_short_variant_discovery && both ) {
+                error "Samplesheet: sample(s) ${both.join(', ')} have a gVCF row AND another row with reads to call from. For a BAM that should only serve fingerprint / SMuRF, put bam, bai, gvcf and gvcf_tbi on ONE row."
+            }
+            def no_bam = given - with_bam - called
+            if ( params.run.vcf_germline_short_variant_somatic_filtration && no_bam ) {
+                error "SMuRF (params.run.vcf_germline_short_variant_somatic_filtration) needs a BAM of every sample: no bam + bai for ${no_bam.join(', ')}"
+            }
+            if ( no_bam ) {
+                log.info "Samples given as a gVCF without a BAM (not in fingerprint or BAM QC): ${no_bam.join(', ')}"
+            }
+            if ( with_bam && !params.run.bam_fingerprint && !params.run.vcf_germline_short_variant_somatic_filtration ) {
+                log.warn "BAMs given next to a gVCF are used by fingerprint and SMuRF only, and both are off: ${with_bam.join(', ')}"
+            }
         }
 }
 
