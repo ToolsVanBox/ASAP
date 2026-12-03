@@ -14,6 +14,7 @@ include { BAM_FINGERPRINT } from '../subworkflows/local/bam_fingerprint/main.nf'
 include { BAM_CONVERT_TO_CRAM } from '../subworkflows/local/bam_convert_to_cram/main.nf'
 include { CRAM_CONVERT_TO_BAM } from '../subworkflows/local/cram_convert_to_bam/main.nf'
 include { BAM_TELOMERES } from '../subworkflows/local/bam_telomeres/main.nf'
+include { GVCF_CALLABLE_LOCI } from '../subworkflows/local/gvcf_callable_loci/main.nf'
 
 include { BAM_GERMLINE_SHORT_VARIANT_DISCOVERY } from '../subworkflows/local/bam_germline_short_variant_discovery/main.nf'
 include { BAM_GERMLINE_COPY_NUMBER_DISCOVERY } from '../subworkflows/local/bam_germline_copy_number_discovery/main.nf'
@@ -90,6 +91,10 @@ workflow ASAP {
         error "genome '${params.genome}': the resource directory is not set (params.resource_dir / params.resource_dir_mm39 is null for this profile, see configs/nextflow.config)"
     }
 
+    if ( params.run.callableloci && params.run.bam_germline_short_variant_discovery && !params.bam_germline_short_variant_discovery.publish_gvcf ) {
+        error "params.run.callableloci needs the per-sample gVCFs: set params.bam_germline_short_variant_discovery.publish_gvcf = true, or turn callableloci off"
+    }
+
     ch_input = parseSampleSheet( Channel.fromSamplesheet("input") )
     checkSampleInputs( ch_input )
 
@@ -112,6 +117,7 @@ workflow ASAP {
     ch_hla_vcf = Channel.empty()
     ch_hla_sf_vcf = Channel.empty()
     ch_rna_bam = Channel.empty()
+    ch_called_gvcf_tbi = Channel.empty()
     ch_cnv_dir = Channel.empty()
     
     // Define variables
@@ -298,6 +304,13 @@ workflow ASAP {
 
         ch_germline_vcfs = BAM_GERMLINE_SHORT_VARIANT_DISCOVERY.out.vcf
         ch_germline_tbi = BAM_GERMLINE_SHORT_VARIANT_DISCOVERY.out.tbi
+        ch_called_gvcf_tbi = BAM_GERMLINE_SHORT_VARIANT_DISCOVERY.out.gvcf.join( BAM_GERMLINE_SHORT_VARIANT_DISCOVERY.out.gvcf_tbi )
+    }
+
+    // Callable loci per sample, from the gVCFs made in this run and the gVCFs given in the samplesheet
+    if ( params.run.callableloci ) {
+        GVCF_CALLABLE_LOCI( ch_called_gvcf_tbi.mix( ch_input_type.gvcf ), ch_fasta, ch_fai )
+        ch_versions = ch_versions.mix( GVCF_CALLABLE_LOCI.out.versions )
     }
 
     // Germline re-genotyping (stage 3): per-sample gVCFs from the samplesheet -> one multi-sample VCF
