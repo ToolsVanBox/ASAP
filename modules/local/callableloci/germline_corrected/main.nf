@@ -1,15 +1,17 @@
 process CALLABLE_GERMLINE_CORRECTED {
-    // Autosomal callable table of one cell restricted to what is also callable in the germline control. Rules: assets/callableloci/germline.awk.
+    // Autosomal callable table of one cell restricted to what is also callable in the germline control and not on the mutation blacklist.
+    // Rules: assets/callableloci/germline_corrected.sh.
     tag "$meta.sample"
     label 'process_low'
 
     container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
-        'https://depot.galaxyproject.org/singularity/' + params.containers.bcftools :
-        'biocontainers/' + params.containers.bcftools }"
+        'https://depot.galaxyproject.org/singularity/' + params.containers.bedtools :
+        'biocontainers/' + params.containers.bedtools }"
 
     input:
     tuple val(meta), path(bed), path(control_bed)
-    path germline_awk
+    path blacklist_bed          // [] = no blacklist
+    path script_file
 
     output:
     tuple val(meta), path("*.callableloci.autosomal.germline.corrected.txt"), emit: corrected
@@ -20,17 +22,13 @@ process CALLABLE_GERMLINE_CORRECTED {
 
     script:
     def prefix = task.ext.prefix ?: "${meta.sample}"
+    def blacklist = blacklist_bed ?: ''
     """
-    set -o pipefail
-
-    gzip -dc $control_bed > control.states
-    gzip -dc $bed > cell.states
-    awk -f $germline_awk control.states cell.states > ${prefix}.callableloci.autosomal.germline.corrected.txt
-    rm control.states cell.states
+    bash $script_file $bed $control_bed $blacklist > ${prefix}.callableloci.autosomal.germline.corrected.txt
 
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":
-        bcftools: \$(bcftools --version | sed '1!d; s/^.*bcftools //')
+        bedtools: \$(bedtools --version | sed 's/^bedtools v//')
     END_VERSIONS
     """
 
@@ -41,7 +39,7 @@ process CALLABLE_GERMLINE_CORRECTED {
 
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":
-        bcftools: \$(bcftools --version | sed '1!d; s/^.*bcftools //')
+        bedtools: \$(bedtools --version | sed 's/^bedtools v//')
     END_VERSIONS
     """
 }

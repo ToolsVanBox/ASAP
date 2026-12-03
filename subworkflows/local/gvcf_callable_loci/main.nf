@@ -1,10 +1,12 @@
 //
 // CALLABLE LOCI FROM PER-SAMPLE gVCFs
 // Per sample: bp per callable state (all contigs and autosomes) from the genome-wide gVCF; per cell also the autosomal table corrected for the
-// germline control (the one sample with sample_type normal). Published to <out_dir>/callableloci.
+// germline control (the one sample with sample_type normal) and the mutation blacklist
+// (genomes.<genome>.callable_blacklist). Published to <out_dir>/callableloci.
 
 include { CALLABLE_N_REGIONS } from '../../../modules/local/callableloci/n_regions/main'
 include { CALLABLE_STATES } from '../../../modules/local/callableloci/states/main'
+include { CALLABLE_BLACKLIST } from '../../../modules/local/callableloci/blacklist/main'
 include { CALLABLE_GERMLINE_CORRECTED } from '../../../modules/local/callableloci/germline_corrected/main'
 
 workflow GVCF_CALLABLE_LOCI {
@@ -33,7 +35,19 @@ workflow GVCF_CALLABLE_LOCI {
             cell: true
                 return [ meta, bed ]
         }
-    CALLABLE_GERMLINE_CORRECTED( ch_by_role.cell.combine( ch_by_role.control ), file("${projectDir}/assets/callableloci/germline.awk", checkIfExists: true) )
+    // the mutation blacklist(s), prepared once; [] = none for this genome
+    def blacklists = ( params.genomes[params.genome].callable_blacklist ?: [] ).collect{ f -> file( f, checkIfExists: true ) }
+    ch_blacklist_bed = Channel.value( [] )
+    if ( blacklists ) {
+        CALLABLE_BLACKLIST( blacklists, ch_fai, file("${projectDir}/assets/callableloci/prepare_blacklist.sh", checkIfExists: true) )
+        ch_versions = ch_versions.mix( CALLABLE_BLACKLIST.out.versions )
+        ch_blacklist_bed = CALLABLE_BLACKLIST.out.bed
+    } else {
+        log.warn "Callable loci: no callable_blacklist for genome ${params.genome}; nothing is subtracted as blacklisted in the germline-corrected tables"
+    }
+
+    CALLABLE_GERMLINE_CORRECTED( ch_by_role.cell.combine( ch_by_role.control ), ch_blacklist_bed,
+        file("${projectDir}/assets/callableloci/germline_corrected.sh", checkIfExists: true) )
     ch_versions = ch_versions.mix( CALLABLE_GERMLINE_CORRECTED.out.versions.first() )
 
   emit:
