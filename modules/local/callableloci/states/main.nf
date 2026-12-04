@@ -1,6 +1,7 @@
 process CALLABLE_STATES {
-    // Callable-loci tables of one sample from its genome-wide gVCF (one pass over the gVCF, no BAM): bp per state over all contigs, over the
-    // autosomes (with fractions), and the BED of the states. Rules and the difference with GATK 3 CallableLoci: assets/callableloci/states.awk.
+    // Callable-loci tables of one sample from its genome-wide gVCF (one pass over the gVCF, no BAM,
+    // contigs processed in parallel on task.cpus): bp per state over all contigs, over the
+    // autosomes (with fractions), and the BED of the states. Rules and the difference with GATK 3 CallableLoci: assets/callableloci/states.sh and states.awk.
     tag "$meta.sample"
     label 'process_low'
 
@@ -12,7 +13,9 @@ process CALLABLE_STATES {
     tuple val(meta), path(gvcf), path(tbi)
     tuple val(meta2), path(fai)
     path n_regions
-    path states_awk
+    path states_sh
+    path states_awk                  // used by states.sh and
+    path tables_awk                  // staged next to it
 
     output:
     tuple val(meta), path("*.callableloci.txt")          , emit: summary
@@ -30,10 +33,7 @@ process CALLABLE_STATES {
     """
     set -o pipefail
 
-    bcftools query -f '%CHROM\\t%POS0\\t%END[\\t%DP\\t%MIN_DP]\\n' $gvcf \\
-        | awk -v min_dp=$min_dp -v max_dp=$max_dp \\
-              -v bed=${prefix}.callableloci.bed -v summary=${prefix}.callableloci.txt -v autosomal=${prefix}.callableloci.autosomal.txt \\
-              -f $states_awk $fai $n_regions -
+    bash $states_sh $gvcf $fai $n_regions $prefix $min_dp $max_dp $task.cpus
     gzip ${prefix}.callableloci.bed
 
     cat <<-END_VERSIONS > versions.yml

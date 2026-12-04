@@ -22,7 +22,8 @@ workflow GVCF_CALLABLE_LOCI {
     CALLABLE_N_REGIONS( ch_fasta, file("${projectDir}/assets/callableloci/n_regions.awk", checkIfExists: true) )
     ch_versions = ch_versions.mix( CALLABLE_N_REGIONS.out.versions )
 
-    CALLABLE_STATES( ch_gvcf_tbi, ch_fai, CALLABLE_N_REGIONS.out.bed, file("${projectDir}/assets/callableloci/states.awk", checkIfExists: true) )
+    CALLABLE_STATES( ch_gvcf_tbi, ch_fai, CALLABLE_N_REGIONS.out.bed, file("${projectDir}/assets/callableloci/states.sh", checkIfExists: true),
+        file("${projectDir}/assets/callableloci/states.awk", checkIfExists: true), file("${projectDir}/assets/callableloci/tables.awk", checkIfExists: true) )
     ch_versions = ch_versions.mix( CALLABLE_STATES.out.versions.first() )
 
     // with exactly one germline control: every other sample's table restricted to what is also callable in the control
