@@ -14,6 +14,7 @@ include { BAM_FINGERPRINT } from '../subworkflows/local/bam_fingerprint/main.nf'
 include { BAM_CONVERT_TO_CRAM } from '../subworkflows/local/bam_convert_to_cram/main.nf'
 include { CRAM_CONVERT_TO_BAM } from '../subworkflows/local/cram_convert_to_bam/main.nf'
 include { BAM_TELOMERES } from '../subworkflows/local/bam_telomeres/main.nf'
+include { QCREPORT } from '../modules/local/qcreport/main.nf'
 include { GVCF_CALLABLE_LOCI } from '../subworkflows/local/gvcf_callable_loci/main.nf'
 
 include { BAM_GERMLINE_SHORT_VARIANT_DISCOVERY } from '../subworkflows/local/bam_germline_short_variant_discovery/main.nf'
@@ -224,6 +225,21 @@ workflow ASAP {
     if ( params.run.bam_qc_post_mapping ) {
         BAM_QC_POST_MAPPING( ch_bam_bai_cram_qc, ch_fasta, ch_fai, ch_dict )
         ch_versions = ch_versions.mix( BAM_QC_POST_MAPPING.out.versions )
+
+        // <run_id>.qcreport.pdf: one report for all cells that got Picard metrics in this run (same script as PTATO's PreQC report).
+        // Own toggle params.run.bam_qc_report (a run.config without it keeps the report on).
+        if ( params.run.bam_qc_report != false ) {
+            ch_qc_metrics = BAM_QC_POST_MAPPING.out.alignment_summary
+                .join( BAM_QC_POST_MAPPING.out.wgs_metrics, by: 0 )
+                .map{ meta, alignment, wgs -> [ meta.run_id, meta.sample ?: meta.id, alignment, wgs ] }
+                .toList()
+                .filter{ it }
+                .map{ rows ->
+                    def sorted = rows.sort{ it[1] }
+                    [ sorted[0][0], sorted.collect{ it[1] }, sorted.collect{ it[2] }, sorted.collect{ it[3] } ]
+                }
+            QCREPORT( ch_qc_metrics )
+        }
     }
 
     // BAMs used to identify samples and to look at reads (fingerprint, SMuRF): the processed BAMs plus the BAMs given next to a gVCF.
