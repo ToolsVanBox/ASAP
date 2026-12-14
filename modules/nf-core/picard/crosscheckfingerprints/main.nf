@@ -24,7 +24,8 @@ process PICARD_CROSSCHECKFINGERPRINTS {
     def args = task.ext.args ?: ''
     def prefix = task.ext.prefix ?: "${meta.id}"
 
-    def input1_string = input1.join(" --INPUT ")
+    // ASAP: indexes staged next to VCF inputs (gVCF fingerprint route) are not inputs themselves
+    def input1_string = [ input1 ].flatten().findAll{ f -> !( f.name.endsWith('.tbi') || f.name.endsWith('.bai') ) }.join(" --INPUT ")
     def input2_string = input2 ? "--SECOND_INPUT " + input2.join(" --SECOND_INPUT ") : ""
 
     def avail_mem = 3072

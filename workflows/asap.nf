@@ -114,6 +114,20 @@ workflow ASAP {
         log.info "SMuRF settings: ${smurf_config}"
     }
 
+    if ( params.run.bam_fingerprint ) {
+        def source = ( params.bam_fingerprint.source ?: 'gvcf' ).toString().toLowerCase()
+        if ( !( source in [ 'gvcf', 'bam' ] ) ) {
+            error "params.bam_fingerprint.source = '${params.bam_fingerprint.source}': use \"gvcf\" (default) or \"bam\""
+        }
+        if ( fingerprintFromGvcf() ) {
+            log.info "Fingerprint: from the per-sample gVCFs (params.bam_fingerprint.source = \"gvcf\")"
+        } else if ( source == 'gvcf' ) {
+            log.info "Fingerprint: from the BAMs - " + ( params.run.bam_germline_short_variant_discovery ? "params.bam_germline_short_variant_discovery.publish_gvcf is off, so there are no per-sample gVCFs" : "Discovery is off in this run" )
+        } else {
+            log.info "Fingerprint: from the BAMs (params.bam_fingerprint.source = \"bam\")"
+        }
+    }
+
     // Every samplesheet row and every file in it is checked here, before any task starts (a wrong path used to surface only inside a task)
     validateSamplesheet( params.input )
 
@@ -267,12 +281,6 @@ workflow ASAP {
     // The latter go nowhere else (no MarkDuplicates, CRAM, QC, calling, copy number or structural variants).
     ch_bam_bai_all = ch_bam_bai.mix( ch_input_type.companion )
 
-    // FINGERPRINT
-    if ( params.run.bam_fingerprint ) {
-        BAM_FINGERPRINT( ch_bam_bai_all, ch_fasta, ch_fai, ch_dict )
-        ch_versions = ch_versions.mix( BAM_FINGERPRINT.out.versions )
-    }
-    
     // GET TELOMERES
     if ( params.run.bam_telomeres ) {
         BAM_TELOMERES( ch_bam_bai )
@@ -350,6 +358,13 @@ workflow ASAP {
         ch_normals = ch_input.map{ row -> row[0] }.filter{ m -> m.sample_type == "normal" }.map{ m -> m.sample }.unique().toList()
         GVCF_CALLABLE_LOCI( ch_called_gvcf_tbi.mix( ch_input_type.gvcf ), ch_fasta, ch_fai, ch_normals )
         ch_versions = ch_versions.mix( GVCF_CALLABLE_LOCI.out.versions )
+    }
+
+    // FINGERPRINT: from the per-sample gVCFs when Discovery makes them (params.bam_fingerprint.source = "gvcf", the default since
+    // 2026-12-14), otherwise from the BAMs (Discovery off, publish_gvcf off, or source = "bam"); see fingerprintFromGvcf()
+    if ( params.run.bam_fingerprint ) {
+        BAM_FINGERPRINT( ch_bam_bai_all, ch_called_gvcf_tbi.mix( ch_input_type.gvcf ), fingerprintFromGvcf(), ch_fasta, ch_fai, ch_dict )
+        ch_versions = ch_versions.mix( BAM_FINGERPRINT.out.versions )
     }
 
     // Germline re-genotyping (stage 3): per-sample gVCFs from the samplesheet -> one multi-sample VCF
@@ -768,12 +783,20 @@ def checkSampleInputs( ch_input ) {
                 log.warn "Callable loci: no germline-corrected tables, they need exactly one sample with sample_type 'normal' (found: ${normals.join(', ') ?: 'none'})"
             }
             if ( no_bam ) {
-                log.info "Samples given as a gVCF without a BAM (not in fingerprint or BAM QC): ${no_bam.join(', ')}"
+                log.info "Samples given as a gVCF without a BAM (not in BAM QC" + ( fingerprintFromGvcf() ? "" : " or fingerprint" ) + "): ${no_bam.join(', ')}"
             }
-            if ( with_bam && !params.run.bam_fingerprint && !params.run.vcf_germline_short_variant_somatic_filtration ) {
-                log.warn "BAMs given next to a gVCF are used by fingerprint and SMuRF only, and both are off: ${with_bam.join(', ')}"
+            def bam_fingerprint = params.run.bam_fingerprint && !fingerprintFromGvcf()
+            if ( with_bam && !bam_fingerprint && !params.run.vcf_germline_short_variant_somatic_filtration ) {
+                log.warn "BAMs given next to a gVCF are used by a BAM fingerprint and SMuRF only, and neither runs: ${with_bam.join(', ')}"
             }
         }
+}
+
+// Fingerprint from the gVCFs only when asked (source "gvcf", the default) AND this run makes per-sample gVCFs: Discovery on with
+// publish_gvcf. A fingerprint run without Discovery (e.g. to check sample identity before calling) reads the BAMs.
+def fingerprintFromGvcf() {
+    def source = ( params.bam_fingerprint.source ?: 'gvcf' ).toString().toLowerCase()
+    return params.run.bam_fingerprint && source == 'gvcf' && params.run.bam_germline_short_variant_discovery && params.bam_germline_short_variant_discovery.publish_gvcf
 }
 
 def flowcellLaneFromFastq(path) {
