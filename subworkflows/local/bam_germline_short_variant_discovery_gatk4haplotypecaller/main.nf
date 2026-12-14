@@ -8,7 +8,6 @@ include { GATK4_MERGEVCFS as GATK4_MERGEVCFS_GVCF } from '../../../modules/nf-co
 include { GATK4_COMBINEGVCFS } from '../../../modules/nf-core/gatk4/combinegvcfs/main'                                                
 include { GATK4_GENOTYPEGVCFS } from '../../../modules/nf-core/gatk4/genotypegvcfs/main'                                              
 include { GATK4_GENOMICSDBIMPORT } from '../../../modules/nf-core/gatk4/genomicsdbimport/main'
-include { BCFTOOLS_SORT } from '../../../modules/nf-core/bcftools/sort/main'
 include { BCFTOOLS_SITES_ONLY } from '../../../modules/local/bcftools/sites_only/main'
 include { GATK4_VARIANTRECALIBRATOR as GATK4_VARIANTRECALIBRATOR_INDEL } from '../../../modules/nf-core/gatk4/variantrecalibrator/main'
 include { GATK4_VARIANTRECALIBRATOR as GATK4_VARIANTRECALIBRATOR_SNP } from '../../../modules/nf-core/gatk4/variantrecalibrator/main'
@@ -111,13 +110,10 @@ workflow BAM_GERMLINE_SHORT_VARIANT_DISCOVERY_GATK4HAPLOTYPECALLER {
     GATK4_GENOTYPEGVCFS( ch_genotypegvcfs, fasta, fai, dict, dbsnp, dbsnp_tbi )
     ch_versions = ch_versions.mix( GATK4_GENOTYPEGVCFS.out.versions )
 
-    // Sort each shard's VCF before merging. GenotypeGVCFs' per-shard output is NOT reliably coordinate-sorted: without
-    // this, Picard MergeVcfs stops with "The elements of the input Iterators are not sorted" (first HPC Discovery run,
-    // 2026-09-24). This is the step that was briefly removed on the assumption that the output is already sorted.
-    BCFTOOLS_SORT( GATK4_GENOTYPEGVCFS.out.vcf )
-    ch_versions = ch_versions.mix( BCFTOOLS_SORT.out.versions )
-
-    ch_mergevcfs_genotypegvcfs = BCFTOOLS_SORT.out.vcf
+    // Each shard's VCF is sorted INSIDE the GenotypeGVCFs task (ext.sort_output, GATK SortVcf). GenotypeGVCFs' per-shard output is NOT
+    // reliably coordinate-sorted: without a sort, Picard MergeVcfs stops with "The elements of the input Iterators are not sorted" (first
+    // HPC Discovery run, 2026-09-24). Until 2026-12-14 this was a separate bcftools sort task per shard (50 tasks of a few seconds).
+    ch_mergevcfs_genotypegvcfs = GATK4_GENOTYPEGVCFS.out.vcf
       .map{ meta, vcf -> 
         [ [ id:meta.run_id, calling_type:"germline", short_variant_caller:"gatk4haplotypecaller" ], vcf ]
       }

@@ -3,7 +3,6 @@
 
 // Include nf-core modules
 include { GATK4_MARKDUPLICATES_SPARK } from '../../../modules/nf-core/gatk4/markduplicatesspark/main'        
-include { SAMTOOLS_INDEX } from '../../../modules/nf-core/samtools/index/main'
 
 // Include nf-core subworkflows
 include { BAM_STATS_SAMTOOLS } from '../../../subworkflows/nf-core/bam_stats_samtools/main'
@@ -25,27 +24,18 @@ workflow BAM_MARKDUPLICATES_GATK4SPARK {
     GATK4_MARKDUPLICATES_SPARK( ch_bams, fasta, fai, dict )
     ch_versions = ch_versions.mix(GATK4_MARKDUPLICATES_SPARK.out.versions)
 
-    SAMTOOLS_INDEX ( GATK4_MARKDUPLICATES_SPARK.out.output )
-    ch_versions = ch_versions.mix(SAMTOOLS_INDEX.out.versions)
-
+    // The BAM index is written by MarkDuplicatesSpark itself (2026-12-14; until then a separate samtools index task per sample, ~6 min).
+    // join without remainder: a BAM without an index stops here instead of failing later in BQSR.
     ch_bam_bai = GATK4_MARKDUPLICATES_SPARK.out.output
-      .join(SAMTOOLS_INDEX.out.bai, by: [0], remainder: true)
-      .join(SAMTOOLS_INDEX.out.csi, by: [0], remainder: true)
-      .map {
-          meta, bam, bai, csi ->
-              if (bai) {
-                  [ meta, bam, bai ]
-              } else {
-                  [ meta, bam, csi ]
-              }
-      }
+      .join(GATK4_MARKDUPLICATES_SPARK.out.bam_index, by: [0], failOnMismatch: true)
+
     BAM_STATS_SAMTOOLS ( ch_bam_bai, ch_fasta )
     ch_versions = ch_versions.mix(BAM_STATS_SAMTOOLS.out.versions)
   
   emit:
     bam      = GATK4_MARKDUPLICATES_SPARK.out.output        // channel: [ val(meta), path(bam) ]
-    bai      = SAMTOOLS_INDEX.out.bai            // channel: [ val(meta), path(bai) ]
-    csi      = SAMTOOLS_INDEX.out.csi            // channel: [ val(meta), path(csi) ]
+    bai      = GATK4_MARKDUPLICATES_SPARK.out.bam_index   // channel: [ val(meta), path(bai) ]
+    csi      = channel.empty()                            // channel: [ val(meta), path(csi) ] (none: BAI only)
 
     stats    = BAM_STATS_SAMTOOLS.out.stats      // channel: [ val(meta), path(stats) ]
     flagstat = BAM_STATS_SAMTOOLS.out.flagstat   // channel: [ val(meta), path(flagstat) ]

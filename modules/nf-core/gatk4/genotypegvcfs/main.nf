@@ -29,6 +29,10 @@ process GATK4_GENOTYPEGVCFS {
     def gvcf_command = gvcf.name.endsWith(".vcf") || gvcf.name.endsWith(".vcf.gz") ? "$gvcf" : "gendb://$gvcf"
     def dbsnp_command = dbsnp ? "--dbsnp $dbsnp" : ""
     def interval_command = intervals ? "--intervals $intervals" : ""
+    // ASAP: ext.sort_output = true sorts the shard VCF in this task (GATK SortVcf, same image) instead of a separate sort task:
+    // GenotypeGVCFs' per-shard output is not reliably coordinate-sorted, and MergeVcfs needs sorted input.
+    def sort_output = task.ext.sort_output ? true : false
+    def out_name = sort_output ? "${prefix}.unsorted.vcf.gz" : "${prefix}.vcf.gz"
 
     def avail_mem = 3072
     if (!task.memory) {
@@ -36,15 +40,18 @@ process GATK4_GENOTYPEGVCFS {
     } else {
         avail_mem = (task.memory.mega*0.8).intValue()
     }
+    def sort_command = sort_output ? "gatk --java-options \"-Xmx${avail_mem}M -XX:-UsePerfData\" SortVcf --INPUT ${prefix}.unsorted.vcf.gz --OUTPUT ${prefix}.vcf.gz --CREATE_INDEX true --TMP_DIR . && rm ${prefix}.unsorted.vcf.gz ${prefix}.unsorted.vcf.gz.tbi" : ""
     """
     gatk --java-options "-Xmx${avail_mem}M -XX:-UsePerfData" GenotypeGVCFs \\
         --variant $gvcf_command \\
-        --output ${prefix}.vcf.gz \\
+        --output ${out_name} \\
         --reference $fasta \\
         $interval_command \\
         $dbsnp_command \\
         --tmp-dir . \\
         $args
+
+    ${sort_command}
 
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":

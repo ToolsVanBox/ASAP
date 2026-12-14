@@ -16,7 +16,7 @@ process GATK4_MARKDUPLICATES_SPARK {
 
     output:
     tuple val(meta), path("${prefix}.bam"),     emit: output
-    tuple val(meta), path("${prefix}.bai"), emit: bam_index, optional:true
+    tuple val(meta), path("${prefix}.bam.bai"), emit: bam_index, optional:true   // ASAP: the index GATK writes itself (--create-output-bam-index, default true)
     tuple val(meta), path("*.metrics"),     emit: metrics, optional: true
     path "versions.yml"               ,     emit: versions
 
@@ -42,6 +42,9 @@ process GATK4_MARKDUPLICATES_SPARK {
         --spark-master local[${task.cpus}] \\
         --tmp-dir . \\
         $args
+
+    # ASAP: give the BAM index the samtools name (<bam>.bam.bai) whatever name GATK used, so it replaces the separate samtools index task
+    if [ -f ${prefix}.bai ] && [ ! -f ${prefix}.bam.bai ]; then mv ${prefix}.bai ${prefix}.bam.bai; fi
 
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":
