@@ -2,17 +2,13 @@
 // BAM BASE RECALIBRATION (BQSR) WITH GATK4
 //
 // BaseRecalibrator runs per interval shard (scatter); the per-shard tables are gathered into ONE
-// table per sample (GatherBQSRReports) and that single table is applied to every shard
-// (ApplyBQSR). The recalibrated shard BAMs go straight to the caller - no merge and re-scatter.
-// A merged genome-wide BQSR BAM is only produced when params.publish_bqsr_bam is set (debugging).
+// table per sample (GatherBQSRReports). Each shard is handed on WITH that table: ApplyBQSR runs in the same task
+// as HaplotypeCaller (GATK4_APPLYBQSR_HAPLOTYPECALLER, in the calling subworkflow; since 2026-12-14). The optional
+// merged genome-wide BQSR BAM (params.publish_bqsr_bam) is made there too.
 
 // Include nf-core modules
 include { GATK4_BASERECALIBRATOR } from '../../../modules/nf-core/gatk4/baserecalibrator/main'
 include { GATK4_GATHERBQSRREPORTS } from '../../../modules/nf-core/gatk4/gatherbqsrreports/main'
-include { GATK4_APPLYBQSR } from '../../../modules/nf-core/gatk4/applybqsr/main'
-
-// Include local subworkflows
-include { BAM_MERGE } from '../../../subworkflows/local/bam_merge/main.nf'
 
 workflow BAM_BASE_RECALIBRATION_GATK4 {
   take:
@@ -24,8 +20,6 @@ workflow BAM_BASE_RECALIBRATION_GATK4 {
 
   main:
     ch_versions = channel.empty()
-    ch_bqsr_bam = channel.empty()
-    ch_bqsr_bai = channel.empty()
 
     fasta = ch_fasta.map{ meta, fasta -> [ fasta ] }
     fai = ch_fai.map{ meta, fai -> [ fai ] }
@@ -70,55 +64,18 @@ workflow BAM_BASE_RECALIBRATION_GATK4 {
         [ meta.id, table ]
       }
 
-    // 3. apply the sample's single table to each of its shards
-    ch_bam_interval_bqsrtable = ch_bam_interval
+    // 3. each shard with its sample's single table (applied by ApplyBQSR in the calling task)
+    ch_bam_bai_table_interval = ch_bam_interval
       .map{ meta, bam, bai, interval ->
         [ meta.id.replaceAll(/\.\d+$/, ""), meta, bam, bai, interval ]
       }
       .combine( ch_sample_table, by: 0 )
       .map{ _sample_key, meta, bam, bai, interval, table ->
-        [ meta + [ bqsr: "gatk", id: meta.id+".bqsr" ], bam, bai, table, interval ]
+        [ meta + [ bqsr: "gatk" ], bam, bai, table, interval ]
       }
-
-    GATK4_APPLYBQSR( ch_bam_interval_bqsrtable, fasta, fai, dict )
-    ch_versions = ch_versions.mix( GATK4_APPLYBQSR.out.versions )
-
-    // recalibrated shard BAMs with their interval, in the shard's original id
-    ch_shard_intervals = ch_bam_interval_bqsrtable
-      .map{ meta, _bam, _bai, _table, interval ->
-        [ meta, interval ]
-      }
-
-    ch_bam_bai_interval = GATK4_APPLYBQSR.out.bam
-      .join( GATK4_APPLYBQSR.out.bai )
-      .join( ch_shard_intervals )
-      .map{ meta, bam, bai, interval ->
-        [ meta + [ id: meta.id.replaceAll(/\.bqsr$/, "") ], bam, bai, interval ]
-      }
-
-    // optional: merged genome-wide BQSR BAM, not used downstream (see params.publish_bqsr_bam)
-    if ( params.publish_bqsr_bam ) {
-      ch_bqsr_interval_bams = GATK4_APPLYBQSR.out.bam
-        .combine( ch_shard_count )
-        .map{ meta, bam, n_shards ->
-          [ groupKey( meta - meta.subMap("interval") + [ id: meta.id.replaceAll(/\.\d+\.bqsr$/, ".bqsr") ], n_shards ), bam ]
-        }
-        .groupTuple()
-        .map{ key, bams ->
-          [ key.getGroupTarget(), bams ]
-        }
-
-      BAM_MERGE( ch_bqsr_interval_bams, ch_fasta, ch_fai )
-      ch_versions = ch_versions.mix( BAM_MERGE.out.versions )
-
-      ch_bqsr_bam = ch_bqsr_bam.mix( BAM_MERGE.out.bam )
-      ch_bqsr_bai = ch_bqsr_bai.mix( BAM_MERGE.out.bai )
-    }
 
   emit:
-    bam_bai_interval = ch_bam_bai_interval  // channel: [ meta, bam, bai, interval ] (one recalibrated BAM per shard)
-    bam = ch_bqsr_bam  // channel: [ meta, bam ]  merged BQSR BAM, only when params.publish_bqsr_bam
-    bai = ch_bqsr_bai  // channel: [ meta, bai ]
+    bam_bai_table_interval = ch_bam_bai_table_interval  // channel: [ meta, bam, bai, table, interval ] (one per shard; the BAM is NOT recalibrated yet)
     versions = ch_versions // channel: [ versions.yml ]
 
 }

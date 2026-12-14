@@ -64,13 +64,8 @@ workflow BAM_GERMLINE_SHORT_VARIANT_DISCOVERY {
       BAM_BASE_RECALIBRATION_GATK4( ch_bam_bai_interval, ch_shard_count, ch_fasta, ch_fai, ch_dict )
       ch_versions = ch_versions.mix( BAM_BASE_RECALIBRATION_GATK4.out.versions )
 
-      // one recalibrated BAM per interval shard, straight into HaplotypeCaller (no merge + re-scatter)
-      ch_bam_bai_interval_bqsr = BAM_BASE_RECALIBRATION_GATK4.out.bam_bai_interval
-        .map{ meta, bam, bai, interval_file ->
-            [ meta, bam, bai, interval_file, [] ]
-          }
-
-      BAM_GERMLINE_SHORT_VARIANT_DISCOVERY_GATK4HAPLOTYPECALLER( ch_bam_bai_interval_bqsr, ch_gvcf_slices, ch_intervals, ch_shard_count, ch_sample_count, ch_fasta, ch_fai, ch_dict )
+      // per shard: the BAM, the sample's recalibration table and the interval; ApplyBQSR + HaplotypeCaller run in one task
+      BAM_GERMLINE_SHORT_VARIANT_DISCOVERY_GATK4HAPLOTYPECALLER( BAM_BASE_RECALIBRATION_GATK4.out.bam_bai_table_interval, ch_gvcf_slices, ch_intervals, ch_shard_count, ch_sample_count, ch_fasta, ch_fai, ch_dict )
       ch_versions = ch_versions.mix( BAM_GERMLINE_SHORT_VARIANT_DISCOVERY_GATK4HAPLOTYPECALLER.out.versions )
 
       ch_germline_vcfs = ch_germline_vcfs.mix( BAM_GERMLINE_SHORT_VARIANT_DISCOVERY_GATK4HAPLOTYPECALLER.out.vcf )
