@@ -78,7 +78,7 @@ workflow ASAP {
         [ 'run.bam_germline_copy_number_discovery',       params.run.bam_germline_copy_number_discovery,       [ 'freec_chr_files', 'freec_mappability', 'freec_len' ] ],
         [ 'run.bam_germline_structural_variant_discovery', params.run.bam_germline_structural_variant_discovery, [ 'gridss_blacklist', 'gridss_properties', 'gridss_repeatmaskerbed', 'gridss_viralreference', 'bwa' ] ],
         [ 'run.bam_hla_type_calling',                     params.run.bam_hla_type_calling,                     [ 'lilac_dir', 'lilac_slice', 'lilac_chr_version' ] ],
-        [ 'run.vcf_germline_short_variant_somatic_filtration (SMuRF)', params.run.vcf_germline_short_variant_somatic_filtration, [ 'smurf_config' ] ],
+        [ 'run.vcf_germline_short_variant_somatic_filtration (SMuRF)', params.run.vcf_germline_short_variant_somatic_filtration, [ 'smurf_blacklist' ] ],
         [ 'run.vcf_short_variant_annotation (VEP)',       params.run.vcf_short_variant_annotation && params.vcf_short_variant_annotation.tool.toLowerCase() == 'vep', [ 'vep_species', 'vep_cache_version', 'vep_cache_dir' ] ],
         [ 'run.vcf_short_variant_annotation (SnpEff)',    params.run.vcf_short_variant_annotation && params.vcf_short_variant_annotation.tool.toLowerCase() == 'snpeff', [ 'snpeff_db', 'snpeff_cache' ] ],
     ]
@@ -95,6 +95,27 @@ workflow ASAP {
     if ( params.run.callableloci && params.run.bam_germline_short_variant_discovery && !params.bam_germline_short_variant_discovery.publish_gvcf ) {
         error "params.run.callableloci needs the per-sample gVCFs: set params.bam_germline_short_variant_discovery.publish_gvcf = true, or turn callableloci off"
     }
+
+    // SMuRF v5: the settings are chosen per run ("15x" / "30x" = the configs inside the SMuRF image, or an own ini)
+    if ( params.genomes[params.genome].containsKey('smurf_config') ) {
+        error "genomes.${params.genome}.smurf_config is no longer used (SMuRF v5): set params.vcf_germline_short_variant_somatic_filtration.config = \"15x\" or \"30x\" (the configs inside the SMuRF image), or the path of an own ini"
+    }
+    if ( params.run.vcf_germline_short_variant_somatic_filtration ) {
+        def smurf_config = params.vcf_germline_short_variant_somatic_filtration.config?.toString()?.trim()
+        if ( !smurf_config ) {
+            error "SMuRF is on (params.run.vcf_germline_short_variant_somatic_filtration) but no SMuRF settings are chosen: set params.vcf_germline_short_variant_somatic_filtration.config = \"30x\" (30X bulk / clonal expansions) or \"15x\" (15X PTA cells) in the run.config, or the path of an own ini"
+        }
+        if ( !( smurf_config.toLowerCase() in [ '15x', '30x' ] ) && !file( smurf_config ).exists() ) {
+            error "params.vcf_germline_short_variant_somatic_filtration.config = '${smurf_config}': not \"15x\" or \"30x\", and no such file"
+        }
+        if ( !params.genomes[params.genome].smurf_blacklist ) {
+            error "SMuRF: genomes.${params.genome}.smurf_blacklist is empty; SMuRF would fall back on the blacklist paths inside its ini, which do not exist in the container"
+        }
+        log.info "SMuRF settings: ${smurf_config}"
+    }
+
+    // Every samplesheet row and every file in it is checked here, before any task starts (a wrong path used to surface only inside a task)
+    validateSamplesheet( params.input )
 
     ch_input = parseSampleSheet( Channel.fromSamplesheet("input") )
     checkSampleInputs( ch_input )
@@ -523,6 +544,200 @@ def parseSampleSheet( ch_csv ) {
             // ToDo: Add statement makes sure that you don't have a combination that doesn't make sense: fastq + bam + cram within one row, for example 
             error "Samplesheet row for sample '${meta.sample}' has no input data: give fastq_1 + fastq_2, bam + bai, cram + crai or gvcf + gvcf_tbi"
         }
+}
+
+// Checks the samplesheet BEFORE the run starts: columns, sample names and types, the input combination of every row, and every file
+// (exists, not empty, extension; BAM and gVCF: the sample name in the header equals the row's `sample`). All problems are listed at once.
+// Called in the workflow body, so an error stops the run before any task is submitted (on Google Cloud: before any VM starts).
+def validateSamplesheet( input ) {
+    def sheet = file( input )
+    if ( !sheet.exists() ) {
+        error "Samplesheet not found: ${input}"
+    }
+    def name = sheet.getName().toLowerCase()
+    if ( !( name.endsWith('.csv') || name.endsWith('.tsv') ) ) {
+        log.warn "Samplesheet ${sheet.getName()}: only .csv / .tsv are checked before the run; this one is checked by nf-validation only"
+        return
+    }
+    def known = [ 'sample', 'fastq_1', 'fastq_2', 'bam', 'bai', 'cram', 'crai', 'gvcf', 'gvcf_tbi', 'sample_type', 'platform' ]
+    def extension = [ fastq_1: ~/.+\.f(ast)?q\.gz$/, fastq_2: ~/.+\.f(ast)?q\.gz$/, bam: ~/.+\.bam$/, bai: ~/.+\.bai$/,
+                      cram: ~/.+\.cram$/, crai: ~/.+\.crai$/, gvcf: ~/.+\.g\.vcf\.gz$/, gvcf_tbi: ~/.+\.g\.vcf\.gz\.tbi$/ ]
+    def pairs = [ fastq: [ 'fastq_1', 'fastq_2' ], bam: [ 'bam', 'bai' ], cram: [ 'cram', 'crai' ], gvcf: [ 'gvcf', 'gvcf_tbi' ] ]
+    def sep = name.endsWith('.tsv') ? '\t' : ','
+
+    def lines = sheet.readLines()
+    def header = lines ? lines[0].split(sep, -1).collect{ c -> c.trim() } : []
+    def problems = []
+    def unknown = header - known
+    if ( !( 'sample' in header ) ) {
+        error "Samplesheet ${input}: no 'sample' column in the header line (columns: ${known.join(sep)})"
+    }
+    if ( unknown ) {
+        problems << "unknown column(s) ${unknown.join(', ')} in the header (known: ${known.join(', ')}); a misspelt column is otherwise ignored"
+    }
+
+    def seen = [:]          // file path -> line number
+    def rows = 0
+    def files = 0
+    def normals = []
+    lines.drop(1).eachWithIndex{ line, i ->
+        def n = i + 2       // line number in the file
+        if ( !line.trim() ) {
+            return
+        }
+        rows += 1
+        def values = line.split(sep, -1).collect{ v -> v.trim().replaceAll(/^"|"$/, '') }
+        if ( values.size() > header.size() ) {
+            problems << "line ${n}: ${values.size()} fields, the header has ${header.size()}"
+        }
+        def row = [ header, values ].transpose().collectEntries{ c, v -> [ c, v ] }
+        def sample = row.sample ?: ''
+        def where = "line ${n}" + ( sample ? " (${sample})" : '' )
+        if ( !sample ) {
+            problems << "${where}: no sample name"
+        } else if ( sample =~ /\s/ ) {
+            problems << "${where}: the sample name contains a space"
+        }
+        if ( row.sample_type && !( row.sample_type in [ 'tumor', 'normal' ] ) ) {
+            problems << "${where}: sample_type '${row.sample_type}' (must be 'tumor', 'normal' or empty = tumor)"
+        }
+        if ( row.sample_type == 'normal' && sample ) {
+            normals << sample
+        }
+
+        // the input of the row: exactly one of fastq / bam / cram / gvcf, or bam + gvcf (the BAM for fingerprint / SMuRF only)
+        def types = pairs.findAll{ _type, cols -> cols.any{ c -> row[c] } }.keySet() as List
+        pairs.each{ _type, cols ->
+            def given = cols.findAll{ c -> row[c] }
+            if ( given.size() == 1 ) {
+                problems << "${where}: ${given[0]} without ${( cols - given )[0]}"
+            }
+        }
+        if ( !types ) {
+            problems << "${where}: no input files (give fastq_1 + fastq_2, bam + bai, cram + crai or gvcf + gvcf_tbi)"
+        } else if ( types.size() > 1 && types.toSet() != [ 'bam', 'gvcf' ].toSet() ) {
+            problems << "${where}: more than one input type (${types.join(' + ')}); only bam + gvcf may share a row"
+        }
+
+        // every file: extension, exists, not a folder, not empty, listed only once
+        extension.each{ col, pattern ->
+            def path = row[col]
+            if ( !path ) {
+                return
+            }
+            files += 1
+            if ( !( path ==~ pattern ) ) {
+                problems << "${where}: ${col} '${path}' does not have the expected extension"
+            }
+            if ( seen.containsKey( path ) ) {
+                problems << "${where}: ${col} '${path}' is also on line ${seen[path]}"
+            }
+            seen[path] = n
+            def f = file( path )
+            if ( !f.exists() ) {
+                problems << "${where}: ${col} not found: ${path}"
+                return
+            }
+            if ( f.isDirectory() ) {
+                problems << "${where}: ${col} is a folder: ${path}"
+                return
+            }
+            if ( f.size() == 0 ) {
+                problems << "${where}: ${col} is empty: ${path}"
+                return
+            }
+            // the sample name inside the file must be the row's sample: HaplotypeCaller, SMuRF (-n, BAM matching) and the gVCF slicing use it
+            if ( col in [ 'bam', 'gvcf' ] && sample ) {
+                def names
+                try {
+                    names = col == 'bam' ? bamSampleNames( f ) : gvcfSampleNames( f )
+                } catch ( Exception e ) {
+                    problems << "${where}: ${col} could not be read as a ${col == 'bam' ? 'BAM' : 'bgzipped gVCF'} (${e.getClass().getSimpleName()}: ${e.getMessage()}): ${path}"
+                    return
+                }
+                if ( names != [ sample ] ) {
+                    def what = col == 'bam' ? 'read-group SM' : 'sample column'
+                    problems << "${where}: the ${col}'s ${what} is ${names ? names.join(', ') : 'missing'}, not '${sample}': ${path}"
+                }
+            }
+        }
+    }
+    if ( !rows ) {
+        problems << "no sample rows"
+    }
+    if ( params.run.vcf_germline_short_variant_somatic_filtration && !normals ) {
+        problems << "SMuRF is on but no row has sample_type 'normal' (SMuRF needs the germline control(s), -n)"
+    }
+    if ( problems ) {
+        def shown = problems.take(50)
+        error "Samplesheet ${input}: ${problems.size()} problem(s), nothing was started:\n  - " + shown.join("\n  - ") +
+            ( problems.size() > shown.size() ? "\n  ... and ${problems.size() - shown.size()} more" : '' )
+    }
+    log.info "Samplesheet checked: ${rows} rows, ${files} files (all exist; sample names in BAM / gVCF headers match)"
+}
+
+// The decompressed start of a BGZF file (BAM, bgzipped VCF), block by block, until `enough` says stop. Java's GZIPInputStream can stop after
+// the first gzip member on cloud streams, and a BAM header with all GRCh38 contigs spans several BGZF blocks, hence this reader.
+def bgzfHead( f, enough ) {
+    def out = new ByteArrayOutputStream()
+    f.withInputStream{ raw ->
+        def din = new DataInputStream( new BufferedInputStream( raw, 65536 ) )
+        // block by block, at most 5000 blocks (about 300 MB decompressed, far more than any header); find stops at the first true
+        ( 0..<5000 ).find{ _block ->
+            if ( enough.call( out ) ) {
+                return true
+            }
+            def head = din.readNBytes( 12 )
+            if ( head.length < 12 ) {
+                return true         // end of the file
+            }
+            if ( ( head[0] & 0xff ) != 0x1f || ( head[1] & 0xff ) != 0x8b || ( head[3] & 0x04 ) == 0 ) {
+                throw new IOException( "not BGZF compressed" )
+            }
+            def xlen = ( head[10] & 0xff ) | ( ( head[11] & 0xff ) << 8 )
+            def extra = din.readNBytes( xlen )
+            // the BC subfield (SI1 66, SI2 67, SLEN 2) holds the block size - 1
+            def bc = ( 0..<Math.max( 0, xlen - 5 ) ).find{ p -> ( extra[p] & 0xff ) == 66 && ( extra[p + 1] & 0xff ) == 67 && ( extra[p + 2] & 0xff ) == 2 && extra[p + 3] == 0 }
+            if ( bc == null ) {
+                throw new IOException( "not BGZF compressed (no BC field)" )
+            }
+            def bsize = ( extra[bc + 4] & 0xff ) | ( ( extra[bc + 5] & 0xff ) << 8 )
+            def cdata = din.readNBytes( bsize - xlen - 19 )
+            din.readNBytes( 8 )     // CRC32 + ISIZE
+            def block = new java.util.zip.InflaterInputStream( new ByteArrayInputStream( cdata ), new java.util.zip.Inflater( true ) ).readAllBytes()
+            if ( block.length == 0 ) {
+                return true         // the empty end-of-file block
+            }
+            out.write( block, 0, block.length )
+            return false
+        }
+    }
+    return out.toByteArray()
+}
+
+// SM values of the @RG lines of a BAM header (sorted, unique)
+def bamSampleNames( f ) {
+    def le = { b, at -> java.nio.ByteBuffer.wrap( b, at, 4 ).order( java.nio.ByteOrder.LITTLE_ENDIAN ).getInt() }
+    def bytes = bgzfHead( f ){ o -> o.size() >= 8 && o.size() >= 8 + le.call( o.toByteArray(), 4 ) }
+    if ( bytes.length < 8 || new String( bytes, 0, 4, 'ISO-8859-1' ) != "BAM\u0001" ) {
+        throw new IOException( "no BAM magic number" )
+    }
+    def text = new String( bytes, 8, Math.min( le.call( bytes, 4 ), bytes.length - 8 ), 'UTF-8' )
+    return text.readLines()
+        .findAll{ l -> l.startsWith('@RG') }
+        .collect{ l -> l.split('\t').find{ field -> field.startsWith('SM:') }?.substring(3) }
+        .findAll{ sm -> sm }
+        .unique().sort()
+}
+
+// Sample columns of a bgzipped (g)VCF: the fields after FORMAT on the #CHROM line
+def gvcfSampleNames( f ) {
+    def bytes = bgzfHead( f ){ o -> def t = o.toString('UTF-8'); t.contains('\n#CHROM') && t.indexOf('\n', t.indexOf('\n#CHROM') + 1) > 0 }
+    def line = new String( bytes, 'UTF-8' ).readLines().find{ l -> l.startsWith('#CHROM') }
+    if ( !line ) {
+        throw new IOException( "no #CHROM line in the header" )
+    }
+    return line.split('\t').drop(9).toList()
 }
 
 // Checks that need all samplesheet rows at once
