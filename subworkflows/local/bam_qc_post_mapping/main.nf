@@ -1,8 +1,8 @@
 //
 // PRE MAPPING QC
 
-// Include nf-core subworkflows
-include { BAM_QC_PICARD } from '../../../subworkflows/nf-core/bam_qc_picard/main.nf'
+// Picard CollectMultipleMetrics + CollectWgsMetrics in one task per BAM (2026-12-14; was the nf-core BAM_QC_PICARD subworkflow, two tasks)
+include { PICARD_QC_METRICS } from '../../../modules/local/picard/qc_metrics/main.nf'
 
 workflow BAM_QC_POST_MAPPING {
   take:
@@ -20,18 +20,14 @@ workflow BAM_QC_POST_MAPPING {
 
     // Run Picard
     if ( tool  == "picard" ) {
-        ch_bam_bai_picard = ch_bam_bai.map{ meta, bam, bai -> [ meta, bam, bai, [], [] ] }
-
-        BAM_QC_PICARD( ch_bam_bai_picard, ch_fasta, ch_fai, ch_dict )
-        ch_versions = ch_versions.mix( BAM_QC_PICARD.out.versions.first() )
+        PICARD_QC_METRICS( ch_bam_bai, ch_fasta, ch_fai )
+        ch_versions = ch_versions.mix( PICARD_QC_METRICS.out.versions.first() )
 
         // The two Picard files of the QC report: the alignment summary of CollectMultipleMetrics, and CollectWgsMetrics
-        ch_alignment_summary = BAM_QC_PICARD.out.multiple_metrics
+        ch_alignment_summary = PICARD_QC_METRICS.out.multiple_metrics
             .map{ meta, files -> [ meta, [ files ].flatten().find{ it.getName().endsWith('.alignment_summary_metrics') } ] }
             .filter{ _meta, f -> f }
-        ch_wgs_metrics = BAM_QC_PICARD.out.coverage_metrics
-            .map{ meta, files -> [ meta, [ files ].flatten().find{ it.getName().endsWith('.CollectWgsMetrics.coverage_metrics') } ] }
-            .filter{ _meta, f -> f }
+        ch_wgs_metrics = PICARD_QC_METRICS.out.wgs_metrics
     }
 
     else {
