@@ -28,9 +28,15 @@ PATIENT_ID=""
 
 # Base directory PTATO's output was written under - local path or gs:// path. Filtered VCFs are
 # expected at (the PTATO output folder itself can be named anything containing "PTATO", e.g.
-# 01_PTATO, PTATO, PTATO_01):
-#   PTATO_DIR/*PTATO*/<patient>/*/snvs/<patient>/*/*.snvs.ptato.filtered.vcf.gz
-#   PTATO_DIR/*PTATO*/<patient>/*/indels/<patient>/*/*.indels.ptato.filtered.vcf.gz
+# 01_PTATO, PTATO, PTATO_01; <batch> is e.g. 01):
+#   PTATO_v2 layout:
+#     PTATO_DIR/*PTATO*/<patient>/<batch>/ptato/snvs/<sample>/*.snvs.ptato.filtered.vcf.gz
+#     PTATO_DIR/*PTATO*/<patient>/<batch>/ptato/indels/<sample>/*.indels.ptato.filtered.vcf.gz
+#   older PTATO layout (still picked up, so a patient with batches from both versions works):
+#     PTATO_DIR/*PTATO*/<patient>/*/snvs/<patient>/*/*.snvs.ptato.filtered.vcf.gz
+#     PTATO_DIR/*PTATO*/<patient>/*/indels/<patient>/*/*.indels.ptato.filtered.vcf.gz
+# Only the *.ptato.filtered.vcf.gz files are used (not the unfiltered *.ptato.vcf.gz, nor the
+# batch-level <batch>.ptato.donor / .intersect VCFs).
 PTATO_DIR=""
 
 # genome.interval_list to copy the header (@ lines) from - local path or gs:// path to the file.
@@ -73,14 +79,18 @@ list_glob() {
     fi
 }
 
-# vcf_body PATH - the non-header lines of a (bgzipped) VCF, local or GCS.
+# vcf_body PATH - the non-header lines of a (bgzipped) VCF, local or GCS. A VCF with no records
+# (possible for a cell's filtered indels) is fine: grep's "no lines selected" exit status 1 would
+# otherwise abort the script under set -e/pipefail.
 vcf_body() {
-    local path="$1"
+    local path="$1" rc=0
     if is_gcs "${path}"; then
-        gcloud storage cat "${path}" | zgrep -v "^#"
+        local st
+        gcloud storage cat "${path}" | zgrep -v "^#" || { st=("${PIPESTATUS[@]}"); [[ ${st[0]} -eq 0 ]] && rc=${st[1]} || rc=${st[0]}; [[ ${st[0]} -ne 0 && ${rc} -le 1 ]] && rc=2; }
     else
-        zgrep -v "^#" "${path}"
+        zgrep -v "^#" "${path}" || rc=$?
     fi
+    [[ ${rc} -le 1 ]] || return "${rc}"
 }
 
 # interval_list_header PATH - the @ header lines of an interval_list, local or GCS.
@@ -111,22 +121,35 @@ BED_FILE="${WORK_DIR}/${PATIENT_ID}_regenotyping_interval_list.bed"
 INTERVAL_LIST="${WORK_DIR}/${PATIENT_ID}_regenotyping_merged.interval_list"
 : > "${BED_FILE}"
 
-SNV_PATTERN="${PTATO_DIR}/*PTATO*/${PATIENT_ID}/*/snvs/${PATIENT_ID}/*/*.snvs.ptato.filtered.vcf.gz"
-INDEL_PATTERN="${PTATO_DIR}/*PTATO*/${PATIENT_ID}/*/indels/${PATIENT_ID}/*/*.indels.ptato.filtered.vcf.gz"
+# PTATO_v2 layout first, then the older layout (see CONFIG). A VCF matched by both is used once.
+SNV_PATTERNS=(
+    "${PTATO_DIR}/*PTATO*/${PATIENT_ID}/*/ptato/snvs/*/*.snvs.ptato.filtered.vcf.gz"
+    "${PTATO_DIR}/*PTATO*/${PATIENT_ID}/*/snvs/${PATIENT_ID}/*/*.snvs.ptato.filtered.vcf.gz"
+)
+INDEL_PATTERNS=(
+    "${PTATO_DIR}/*PTATO*/${PATIENT_ID}/*/ptato/indels/*/*.indels.ptato.filtered.vcf.gz"
+    "${PTATO_DIR}/*PTATO*/${PATIENT_ID}/*/indels/${PATIENT_ID}/*/*.indels.ptato.filtered.vcf.gz"
+)
+
+# add_vcfs LABEL PATTERN... - append every position of every VCF matching any PATTERN to BED_FILE;
+# prints each VCF and a count.
+add_vcfs() {
+    local label="$1"; shift
+    local pattern VCF n=0
+    while IFS= read -r VCF; do
+        [[ -z "${VCF}" ]] && continue
+        echo "${VCF}"
+        vcf_body "${VCF}" | awk '{print $1"\t"$2-1"\t"$2}' >> "${BED_FILE}"
+        n=$((n + 1))
+    done < <(for pattern in "$@"; do list_glob "${pattern}"; done | sort -u)
+    echo "${label}: ${n} filtered VCF(s)"
+}
 
 #### 1) SNV VCFs ####
-while IFS= read -r VCF; do
-    [[ -z "${VCF}" ]] && continue
-    echo "${VCF}"
-    vcf_body "${VCF}" | awk '{print $1"\t"$2-1"\t"$2}' >> "${BED_FILE}"
-done < <(list_glob "${SNV_PATTERN}")
+add_vcfs "SNV" "${SNV_PATTERNS[@]}"
 
 #### 2) Indel VCFs ####
-while IFS= read -r VCF; do
-    [[ -z "${VCF}" ]] && continue
-    echo "${VCF}"
-    vcf_body "${VCF}" | awk '{print $1"\t"$2-1"\t"$2}' >> "${BED_FILE}"
-done < <(list_glob "${INDEL_PATTERN}")
+add_vcfs "Indel" "${INDEL_PATTERNS[@]}"
 
 if [[ ! -s "${BED_FILE}" ]]; then
     echo "No filtered SNV/indel VCFs found for patient '${PATIENT_ID}' under ${PTATO_DIR}" >&2
