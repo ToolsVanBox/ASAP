@@ -12,6 +12,12 @@
 // --only-output-calls-starting-in-intervals) are only safe with a small target list; asap.nf refuses to start
 // if the re-genotyping interval list covers more than params.regenotyping.max_target_bases.
 
+// params.regenotyping.trim_gvcfs (default true): each gVCF is first cut down to the records that overlap a target (GVCF_TRIM, one task per
+// sample), and the import reads those small files. false = the import reads the genome-wide gVCFs in every shard (the route before 2026-12-16).
+
+// Include local modules
+include { GVCF_TRIM } from '../../../modules/local/gvcf/trim/main'
+
 // Include nf-core modules
 include { GATK4_GENOMICSDBIMPORT as GATK4_GENOMICSDBIMPORT_REGENOTYPING } from '../../../modules/nf-core/gatk4/genomicsdbimport/main'
 include { GATK4_GENOTYPEGVCFS as GATK4_GENOTYPEGVCFS_REGENOTYPING } from '../../../modules/nf-core/gatk4/genotypegvcfs/main'
@@ -48,12 +54,24 @@ workflow VCF_GERMLINE_REGENOTYPING {
       dbsnp_tbi.add( dbsnp_tbi_file )
     }
 
-    // all samples of the run together, once per interval shard
-    ch_genomicsdbimport = ch_gvcf_tbi
+    ch_import_gvcf_tbi = ch_gvcf_tbi
+    if ( params.regenotyping.trim_gvcfs ) {
+      GVCF_TRIM( ch_gvcf_tbi, ch_intervals.map{ _meta, interval_file -> interval_file }.toSortedList{ a, b -> a.name <=> b.name } )
+      ch_versions = ch_versions.mix( GVCF_TRIM.out.versions )
+      ch_import_gvcf_tbi = GVCF_TRIM.out.gvcf
+
+      // one table for the run: target bases that each sample's gVCF covers
+      GVCF_TRIM.out.summary
+        .collectFile( name: 'gvcf_trim_summary.tsv', storeDir: "${params.out_dir}/regenotyping", keepHeader: true, skip: 1, sort: { f -> f.name } )
+    }
+
+    // all samples of the run together, once per interval shard; sorted by file name, so that -resume does not depend on which sample was ready first
+    ch_genomicsdbimport = ch_import_gvcf_tbi
       .map{ meta, gvcf, tbi ->
         [ meta.run_id, gvcf, tbi ]
       }
       .groupTuple()
+      .map{ run_id, gvcfs, tbis -> [ run_id, gvcfs.sort( false ){ f -> f.name }, tbis.sort( false ){ f -> f.name } ] }
       .combine( ch_intervals )
       .map{ run_id, gvcfs, tbis, meta2, interval_file ->
         [ [ id: "${run_id}.${meta2.id}", run_id: run_id, interval: meta2.id ], gvcfs, tbis, interval_file, [], [] ]
