@@ -26,7 +26,13 @@ process GATK4_GENOTYPEGVCFS {
     script:
     def args = task.ext.args ?: ''
     def prefix = task.ext.prefix ?: "${meta.id}"
-    def gvcf_command = gvcf.name.endsWith(".vcf") || gvcf.name.endsWith(".vcf.gz") ? "$gvcf" : "gendb://$gvcf"
+    def is_genomicsdb = !( gvcf.name.endsWith(".vcf") || gvcf.name.endsWith(".vcf.gz") )
+    // ASAP: ext.local_genomicsdb = true copies the GenomicsDB workspace into the task folder first. GATK queries it once per ~100 kb and opens its
+    // files hundreds of times per query: slow when the workspace is a link to a mounted bucket. Only for small workspaces (Re-genotyping).
+    def copy_genomicsdb = is_genomicsdb && task.ext.local_genomicsdb ? true : false
+    def copy_command = copy_genomicsdb ? "cp -rL $gvcf local_genomicsdb" : ""
+    def remove_copy_command = copy_genomicsdb ? "rm -rf local_genomicsdb" : ""
+    def gvcf_command = is_genomicsdb ? "gendb://${copy_genomicsdb ? 'local_genomicsdb' : gvcf}" : "$gvcf"
     def dbsnp_command = dbsnp ? "--dbsnp $dbsnp" : ""
     def interval_command = intervals ? "--intervals $intervals" : ""
     // ASAP: ext.sort_output = true sorts the shard VCF in this task (GATK SortVcf, same image) instead of a separate sort task:
@@ -42,6 +48,8 @@ process GATK4_GENOTYPEGVCFS {
     }
     def sort_command = sort_output ? "gatk --java-options \"-Xmx${avail_mem}M -XX:-UsePerfData\" SortVcf --INPUT ${prefix}.unsorted.vcf.gz --OUTPUT ${prefix}.vcf.gz --CREATE_INDEX true --TMP_DIR . && rm ${prefix}.unsorted.vcf.gz ${prefix}.unsorted.vcf.gz.tbi" : ""
     """
+    ${copy_command}
+
     gatk --java-options "-Xmx${avail_mem}M -XX:-UsePerfData" GenotypeGVCFs \\
         --variant $gvcf_command \\
         --output ${out_name} \\
@@ -50,6 +58,8 @@ process GATK4_GENOTYPEGVCFS {
         $dbsnp_command \\
         --tmp-dir . \\
         $args
+
+    ${remove_copy_command}
 
     ${sort_command}
 
