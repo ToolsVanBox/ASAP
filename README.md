@@ -147,7 +147,7 @@ PDFs in [`docs/diagrams/`](docs/diagrams/):
 | `ASAP_v1.1.0_VEP_chunking.pdf` | how VEP runs in parallel chunks |
 | `ASAP_v1.1.0_VQSR.pdf` | what VQSR does and which resources it uses |
 | `ASAP_v1.1.0_shard_flow.pdf` | resource use: how samples and shards flow through the tasks, how many tasks run in parallel, and the CPU cores they ask for and use (8 pages) |
-| `ASAP_v1.1.0_vcpu_hours.pdf` | resource use: vCPU-hours per step for one Discovery batch on Google Cloud, measured and with the current CPU settings |
+| `ASAP_v1.1.0_vcpu_hours.pdf` | resource use: vCPU-hours requested per step for one Discovery batch (current CPU settings) |
 
 ## License
 
