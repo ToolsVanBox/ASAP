@@ -2,11 +2,11 @@ process GATK4_MARKDUPLICATES_SPARK {
     tag "$meta.id"
     label 'process_high'
 
-    // conda "bioconda::gatk4=4.4.0.0 conda-forge::openjdk=8.0.312"
-    container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
-        'https://depot.galaxyproject.org/singularity/mulled-v2-d9e7bad0f7fbc8f4458d5c3ab7ffaaf0235b59fb:f857e2d6cc88d35580d01cf39e0959a68b83c1d9-0':
-        params.artifact_registry_path + '/gatk4:4.4.0.0--py36hdfd78af_0' }"
-//        'biocontainers/mulled-v2-d9e7bad0f7fbc8f4458d5c3ab7ffaaf0235b59fb:f857e2d6cc88d35580d01cf39e0959a68b83c1d9-0' }"
+    // conda "bioconda::gatk4=4.7.0.0"
+    // Full broadinstitute/gatk image (not gatk4-lite): see containers.config
+    container "${workflow.containerEngine in ['singularity', 'apptainer'] && !task.ext.singularity_pull_docker_container
+        ? params.containers.gatk4_full
+        : params.containers.gatk4_full_registry}"
         
     input:
     tuple val(meta), path(bam)
@@ -16,7 +16,7 @@ process GATK4_MARKDUPLICATES_SPARK {
 
     output:
     tuple val(meta), path("${prefix}.bam"),     emit: output
-    tuple val(meta), path("${prefix}.bai"), emit: bam_index, optional:true
+    tuple val(meta), path("${prefix}.bam.bai"), emit: bam_index, optional:true   // ASAP: the index GATK writes itself (--create-output-bam-index, default true)
     tuple val(meta), path("*.metrics"),     emit: metrics, optional: true
     path "versions.yml"               ,     emit: versions
 
@@ -42,6 +42,9 @@ process GATK4_MARKDUPLICATES_SPARK {
         --spark-master local[${task.cpus}] \\
         --tmp-dir . \\
         $args
+
+    # ASAP: give the BAM index the samtools name (<bam>.bam.bai) whatever name GATK used, so it replaces the separate samtools index task
+    if [ -f ${prefix}.bai ] && [ ! -f ${prefix}.bam.bai ]; then mv ${prefix}.bai ${prefix}.bam.bai; fi
 
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":

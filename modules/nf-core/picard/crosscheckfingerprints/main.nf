@@ -4,8 +4,8 @@ process PICARD_CROSSCHECKFINGERPRINTS {
 
     // conda "bioconda::picard=3.0.0"
     container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
-        'https://depot.galaxyproject.org/singularity/picard:3.0.0--hdfd78af_1' :
-        'biocontainers/picard:3.0.0--hdfd78af_1' }"
+        'https://depot.galaxyproject.org/singularity/' + params.containers.picard :
+        'biocontainers/' + params.containers.picard }"
 
     input:
     tuple val(meta), path(input1)
@@ -24,7 +24,8 @@ process PICARD_CROSSCHECKFINGERPRINTS {
     def args = task.ext.args ?: ''
     def prefix = task.ext.prefix ?: "${meta.id}"
 
-    def input1_string = input1.join(" --INPUT ")
+    // ASAP: indexes staged next to VCF inputs (gVCF fingerprint route) are not inputs themselves
+    def input1_string = [ input1 ].flatten().findAll{ f -> !( f.name.endsWith('.tbi') || f.name.endsWith('.bai') ) }.join(" --INPUT ")
     def input2_string = input2 ? "--SECOND_INPUT " + input2.join(" --SECOND_INPUT ") : ""
 
     def avail_mem = 3072

@@ -3,8 +3,8 @@ process HMFTOOLS_GRIPSS_GERMLINE {
     label 'process_medium'
 
     container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
-        'https://depot.galaxyproject.org/singularity/hmftools-gripss:2.3.2--hdfd78af_0':
-        'biocontainers/hmftools-gripss:2.3.2--hdfd78af_0' }"
+        'https://depot.galaxyproject.org/singularity/' + params.containers.hmftools_gripss :
+        'biocontainers/' + params.containers.hmftools_gripss }"
 
     input:
     tuple val(meta), path(gridss_unfiltered_vcf)
@@ -30,10 +30,10 @@ process HMFTOOLS_GRIPSS_GERMLINE {
     def reference = meta.tumor_sample_id
     def sample = meta.normal_sample_id
     def args = task.ext.args ?: ''
-    def known_hotspot_file = known_hotspot_file ? "-known_hotspot_file ${known_hotspot_file}" : ""
-    def pon_sgl_file = pon_sgl_file ? "-pon_sgl_file ${pon_sgl_file}" : ""
-    def pon_sv_file = pon_sv_file ? "-pon_sv_file ${pon_sv_file}" : ""
-    def repeat_mask_file = repeat_mask_file ? "-repeat_mask_file ${repeat_mask_file}" : ""
+    def known_hotspot_file_val = known_hotspot_file ? "-known_hotspot_file ${known_hotspot_file}" : ""
+    def pon_sgl_file_val = pon_sgl_file ? "-pon_sgl_file ${pon_sgl_file}" : ""
+    def pon_sv_file_val = pon_sv_file ? "-pon_sv_file ${pon_sv_file}" : ""
+    def repeat_mask_file_val = repeat_mask_file ? "-repeat_mask_file ${repeat_mask_file}" : ""
     def VERSION = '2.3.2' // WARN: Version information not provided by tool on CLI. Please update this string when bumping container versions.
     
     """    
@@ -43,10 +43,10 @@ process HMFTOOLS_GRIPSS_GERMLINE {
         -Xmx${task.memory.toGiga() - 1}g \\
         ${args} \\
         -ref_genome \$FASTA \\
-		${known_hotspot_file} \\
-		${pon_sgl_file} \\
-		${pon_sv_file} \\
-        ${repeat_mask_file} \\
+		${known_hotspot_file_val} \\
+		${pon_sgl_file_val} \\
+		${pon_sv_file_val} \\
+        ${repeat_mask_file_val} \\
 		-vcf ${gridss_unfiltered_vcf} \\
 		-sample ${sample} \\
         -reference ${reference} \\

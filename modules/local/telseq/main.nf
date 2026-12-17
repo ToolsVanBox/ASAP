@@ -3,8 +3,8 @@ process TELSEQ {
     label 'process_medium'
 
     container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
-        'https://depot.galaxyproject.org/singularity/telseq:0.0.2--ha7703dc_5':
-        'biocontainers/telseq:0.0.2--ha7703dc_5' }"
+        'https://depot.galaxyproject.org/singularity/' + params.containers.telseq :
+        'biocontainers/' + params.containers.telseq }"
 
     input:
     tuple val(meta), path(bam), path(bai)

@@ -14,28 +14,22 @@ workflow VCF_STRUCTURAL_VARIANT_FILTRATION {
     ch_fasta // channel: [ val(meta), path(fasta) ]
     ch_fai // channel: [ val(meta), path(fai) ]
     ch_fasta_dict // channel: [ val(meta), path(dict) ]
-    
+
   main:
     ch_versions = Channel.empty()
-    
-    for ( tool in params.vcf_structural_variant_filtration.tool ) {
-      tool = tool.toLowerCase()      
-      known_tool = false    
 
-      if ( tool == "gridss_purple_linx" ) {
-        
-        VCF_STRUCTURAL_VARIANT_FILTRATION_GRIDSS_PURPLE_LINX( ch_gridss_vcf, ch_bam_bai_normal, ch_bam_bai_tumor, ch_fasta, ch_fai, ch_fasta_dict )
-        ch_versions = ch_versions.mix( VCF_STRUCTURAL_VARIANT_FILTRATION_GRIDSS_PURPLE_LINX.out.versions )
-        
-        known_tool = true
-      }
+    def tool = params.vcf_structural_variant_filtration.tool.toLowerCase()
 
-      if ( ! known_tool ) {
-       println ("WARNING: Skip ${tool}, because it's not known as a vcf structural variant filtration tool, this tool is not build in (yet).")
-      }
+    if ( tool == "gridss_purple_linx" ) {
+
+      VCF_STRUCTURAL_VARIANT_FILTRATION_GRIDSS_PURPLE_LINX( ch_gridss_vcf, ch_bam_bai_normal, ch_bam_bai_tumor, ch_fasta, ch_fai, ch_fasta_dict )
+      ch_versions = ch_versions.mix( VCF_STRUCTURAL_VARIANT_FILTRATION_GRIDSS_PURPLE_LINX.out.versions )
     }
+
+    else {
+      println ("WARNING: Skip ${tool}, because it's not known as a vcf structural variant filtration tool, this tool is not build in (yet).")
+    }
+
   emit:
     versions = ch_versions // channel: [ versions.yml ]
 }
-
-

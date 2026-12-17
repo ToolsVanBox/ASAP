@@ -55,6 +55,20 @@
             "pattern": "^\\S+\\.crai$",
             "errorMessage": "Bam file cannot contain spaces and must have extension '.crai'"
         },
+        "gvcf": {
+          "type": "string",
+          "format": "file-path",
+          "exists": true,
+          "pattern": "^\\S+\\.g\\.vcf\\.gz$",
+          "errorMessage": "gVCF file cannot contain spaces and must have extension '.g.vcf.gz'"
+        },
+        "gvcf_tbi": {
+            "type": "string",
+            "format": "file-path",
+            "exists": true,
+            "pattern": "^\\S+\\.g\\.vcf\\.gz\\.tbi$",
+            "errorMessage": "gVCF index cannot contain spaces and must have extension '.g.vcf.gz.tbi'"
+        },
         "sample_type": {
             "type": "string",
             "errorMessage": "Sample type must be 'tumor' or 'normal",
@@ -72,6 +86,7 @@
     "allOf": [
       {"uniqueEntries": ["fastq_1", "fastq_2"]},
       {"uniqueEntries": ["bam","bai"]},
-      {"uniqueEntries": ["cram","crai"]}
+      {"uniqueEntries": ["cram","crai"]},
+      {"uniqueEntries": ["gvcf","gvcf_tbi"]}
   ]
   }

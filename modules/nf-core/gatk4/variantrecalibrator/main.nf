@@ -2,11 +2,11 @@ process GATK4_VARIANTRECALIBRATOR {
     tag "$meta.id"
     label 'process_low'
 
-    // conda "bioconda::gatk4=4.4.0.0"
-    container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
-        'https://depot.galaxyproject.org/singularity/gatk4:4.4.0.0--py36hdfd78af_0':
-        params.artifact_registry_path + '/gatk4:4.4.0.0--py36hdfd78af_0' }"
-//        'biocontainers/gatk4:4.4.0.0--py36hdfd78af_0' }"
+    // conda "bioconda::gatk4=4.7.0.0"
+    // Full broadinstitute/gatk image (not gatk4-lite): see containers.config
+    container "${workflow.containerEngine in ['singularity', 'apptainer'] && !task.ext.singularity_pull_docker_container
+        ? params.containers.gatk4_full
+        : params.containers.gatk4_full_registry}"
 
     input:
     tuple val(meta), path(vcf), path(tbi) // input vcf and tbi of variants to recalibrate
@@ -21,7 +21,8 @@ process GATK4_VARIANTRECALIBRATOR {
     tuple val(meta), path("*.recal")   , emit: recal
     tuple val(meta), path("*.idx")     , emit: idx
     tuple val(meta), path("*.tranches"), emit: tranches
-    tuple val(meta), path("*plots.R")  , emit: plots, optional:true
+    tuple val(meta), path("*.R")       , emit: plots, optional:true      // written when ext.args has --rscript-file
+    tuple val(meta), path("*.pdf")     , emit: plots_pdf, optional:true  // GATK renders <rscript-file>.pdf if Rscript works
     path "versions.yml"                , emit: versions
 
     when:
@@ -61,7 +62,7 @@ process GATK4_VARIANTRECALIBRATOR {
     touch ${prefix}.recal
     touch ${prefix}.idx
     touch ${prefix}.tranches
-    touch ${prefix}plots.R
+    touch ${prefix}.visualisation.R
 
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":

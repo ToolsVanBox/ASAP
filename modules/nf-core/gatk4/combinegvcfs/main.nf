@@ -2,11 +2,10 @@ process GATK4_COMBINEGVCFS {
     tag "$meta.id"
     label 'process_low'
 
-    // conda "bioconda::gatk4=4.4.0.0"
-    container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
-        'https://depot.galaxyproject.org/singularity/gatk4:4.4.0.0--py36hdfd78af_0':
-        params.artifact_registry_path + '/gatk4:4.4.0.0--py36hdfd78af_0' }"
-//        'biocontainers/gatk4:4.4.0.0--py36hdfd78af_0' }"
+    // conda "bioconda::gatk4=4.6.2.0"
+    container "${workflow.containerEngine in ['singularity', 'apptainer'] && !task.ext.singularity_pull_docker_container
+        ? params.containers.gatk4
+        : params.containers.gatk4_registry}"
 
     input:
     tuple val(meta), path(vcf), path(vcf_idx)

@@ -4,8 +4,8 @@ process SAMTOOLS_MPILEUP {
 
     // conda "bioconda::samtools=1.17"
     container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
-        'https://depot.galaxyproject.org/singularity/samtools:1.17--h00cdaf9_0' :
-        'biocontainers/samtools:1.17--h00cdaf9_0' }"
+        'https://depot.galaxyproject.org/singularity/' + params.containers.samtools_1_17 :
+        'biocontainers/' + params.containers.samtools_1_17 }"
     input:
     tuple val(meta), path(input), path(intervals)
     path  fasta
@@ -20,13 +20,13 @@ process SAMTOOLS_MPILEUP {
     script:
     def args = task.ext.args ?: ''
     def prefix = task.ext.prefix ?: "${meta.id}"
-    def intervals = intervals ? "-l ${intervals}" : ""
+    def intervals_val = intervals ? "-l ${intervals}" : ""
     """
     samtools mpileup \\
         --fasta-ref $fasta \\
         --output ${prefix}.mpileup \\
         $args \\
-        $intervals \\
+        $intervals_val \\
         $input
     bgzip ${prefix}.mpileup
     cat <<-END_VERSIONS > versions.yml

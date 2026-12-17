@@ -3,8 +3,8 @@ process HMFTOOLS_COBALT_SOMATIC {
     label 'process_medium'
 
     container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
-        'https://depot.galaxyproject.org/singularity/hmftools-cobalt:1.13--hdfd78af_1':
-        'biocontainers/hmftools-cobalt:1.13--hdfd78af_1' }"
+        'https://depot.galaxyproject.org/singularity/' + params.containers.hmftools_cobalt :
+        'biocontainers/' + params.containers.hmftools_cobalt }"
 
     input:
     tuple val(meta), path(normal_bam), path(normal_bai), path(tumor_bam), path(tumor_bai)
@@ -26,7 +26,7 @@ process HMFTOOLS_COBALT_SOMATIC {
     def args = task.ext.args ?: ''
     def tumor = meta.tumor_sample_id
     def reference = meta.normal_sample_id
-    def gc_profile = gc_profile ? "-gc_profile ${gc_profile}" : ""
+    def gc_profile_val = gc_profile ? "-gc_profile ${gc_profile}" : ""
 
     def VERSION = '1.13' // WARN: Version information not provided by tool on CLI. Please update this string when bumping container versions.
     
@@ -40,7 +40,7 @@ process HMFTOOLS_COBALT_SOMATIC {
         -reference_bam ${normal_bam} \\
         -output_dir ./ \\
         -threads ${task.cpus} \\
-        ${gc_profile}
+        ${gc_profile_val}
     
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":

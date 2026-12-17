@@ -3,8 +3,8 @@ process HMFTOOLS_LINX_SOMATIC {
     label 'process_medium'
 
     container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
-        'https://depot.galaxyproject.org/singularity/hmftools-linx:1.23.6--hdfd78af_0':
-        'biocontainers/hmftools-linx:1.23.6--hdfd78af_0' }"
+        'https://depot.galaxyproject.org/singularity/' + params.containers.hmftools_linx :
+        'biocontainers/' + params.containers.hmftools_linx }"
 
     input:
     tuple val(meta), path(purple_sv_vcf), path(purple_sv_vcf_tbi), path(purple_dir)
@@ -35,8 +35,8 @@ process HMFTOOLS_LINX_SOMATIC {
     def prefix = task.ext.prefix ?: "${meta.id}"
     def args = task.ext.args ?: ''
     def sample = meta.tumor_sample_id
-    def driver_gene_panel = driver_gene_panel ? "-driver_gene_panel ${driver_gene_panel}" : ""
-    def known_fusion_file = known_fusion_file ? "-known_fusion_file ${known_fusion_file}" : ""
+    def driver_gene_panel_val = driver_gene_panel ? "-driver_gene_panel ${driver_gene_panel}" : ""
+    def known_fusion_file_val = known_fusion_file ? "-known_fusion_file ${known_fusion_file}" : ""
     def VERSION = '1.23.6' // WARN: Version information not provided by tool on CLI. Please update this string when bumping container versions.
 
     """ 
@@ -48,8 +48,8 @@ process HMFTOOLS_LINX_SOMATIC {
         -purple_dir ${purple_dir} \\
         -output_dir ./ \\
         -ensembl_data_dir ${ensembl_data_dir} \\
-        ${known_fusion_file} \\
-        ${driver_gene_panel}
+        ${known_fusion_file_val} \\
+        ${driver_gene_panel_val}
     
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":

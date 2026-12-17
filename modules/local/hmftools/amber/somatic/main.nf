@@ -3,8 +3,8 @@ process HMFTOOLS_AMBER_SOMATIC {
     label 'process_medium'
 
     container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
-        'https://depot.galaxyproject.org/singularity/hmftools-amber:3.9--hdfd78af_1':
-        'biocontainers/hmftools-amber:3.9--hdfd78af_1' }"
+        'https://depot.galaxyproject.org/singularity/' + params.containers.hmftools_amber :
+        'biocontainers/' + params.containers.hmftools_amber }"
 
     input:
     tuple val(meta), path(normal_bam), path(normal_bai), path(tumor_bam), path(tumor_bai)
@@ -28,7 +28,7 @@ process HMFTOOLS_AMBER_SOMATIC {
     def args = task.ext.args ?: ''
     def tumor = meta.tumor_sample_id
     def reference = meta.normal_sample_id
-    def bafsnps = bafsnps ? "-loci ${bafsnps}" : ""
+    def bafsnps_val = bafsnps ? "-loci ${bafsnps}" : ""
     def VERSION = '3.9' // WARN: Version information not provided by tool on CLI. Please update this string when bumping container versions.
     
     """    
@@ -40,7 +40,7 @@ process HMFTOOLS_AMBER_SOMATIC {
         -tumor_bam ${tumor_bam} \\
         -reference ${reference} \\
         -reference_bam ${normal_bam} \\
-		${bafsnps} \\
+		${bafsnps_val} \\
 		-ref_genome ${fasta} \\
 		-output_dir ./
     

@@ -3,9 +3,9 @@
 //
 
 // Include nf-core modules
-include { SAMTOOLS_STATS    } from '../../../modules/nf-core/samtools/stats/main'
-include { SAMTOOLS_IDXSTATS } from '../../../modules/nf-core/samtools/idxstats/main'
-include { SAMTOOLS_FLAGSTAT } from '../../../modules/nf-core/samtools/flagstat/main'
+
+// ASAP (2026-12-14): stats, flagstat and idxstats in ONE task per BAM (SAMTOOLS_STATS_FLAGSTAT_IDXSTATS); same files, same emits.
+include { SAMTOOLS_STATS_FLAGSTAT_IDXSTATS } from '../../../modules/local/samtools/stats_flagstat_idxstats/main'
 
 workflow BAM_STATS_SAMTOOLS {
     take:
@@ -15,19 +15,13 @@ workflow BAM_STATS_SAMTOOLS {
     main:
     
     ch_versions = Channel.empty()
-    SAMTOOLS_STATS ( ch_bam_bai, ch_fasta )
-    ch_versions = ch_versions.mix(SAMTOOLS_STATS.out.versions)
-
-    SAMTOOLS_FLAGSTAT ( ch_bam_bai )
-    ch_versions = ch_versions.mix(SAMTOOLS_FLAGSTAT.out.versions)
-
-    SAMTOOLS_IDXSTATS ( ch_bam_bai )
-    ch_versions = ch_versions.mix(SAMTOOLS_IDXSTATS.out.versions)
+    SAMTOOLS_STATS_FLAGSTAT_IDXSTATS ( ch_bam_bai, ch_fasta )
+    ch_versions = ch_versions.mix(SAMTOOLS_STATS_FLAGSTAT_IDXSTATS.out.versions)
 
     emit:
-    stats    = SAMTOOLS_STATS.out.stats       // channel: [ val(meta), path(stats) ]
-    flagstat = SAMTOOLS_FLAGSTAT.out.flagstat // channel: [ val(meta), path(flagstat) ]
-    idxstats = SAMTOOLS_IDXSTATS.out.idxstats // channel: [ val(meta), path(idxstats) ]
+    stats    = SAMTOOLS_STATS_FLAGSTAT_IDXSTATS.out.stats       // channel: [ val(meta), path(stats) ]
+    flagstat = SAMTOOLS_STATS_FLAGSTAT_IDXSTATS.out.flagstat // channel: [ val(meta), path(flagstat) ]
+    idxstats = SAMTOOLS_STATS_FLAGSTAT_IDXSTATS.out.idxstats // channel: [ val(meta), path(idxstats) ]
 
     versions = ch_versions                    // channel: [ path(versions.yml) ]
 }

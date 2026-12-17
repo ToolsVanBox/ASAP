@@ -3,8 +3,8 @@ process HMFTOOLS_COBALT_TUMORONLY {
     label 'process_medium'
 
     container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
-        'https://depot.galaxyproject.org/singularity/hmftools-cobalt:1.13--hdfd78af_1':
-        'biocontainers/hmftools-cobalt:1.13--hdfd78af_1' }"
+        'https://depot.galaxyproject.org/singularity/' + params.containers.hmftools_cobalt :
+        'biocontainers/' + params.containers.hmftools_cobalt }"
 
     input:
     tuple val(meta), path(bam), path(bai)
@@ -25,8 +25,8 @@ process HMFTOOLS_COBALT_TUMORONLY {
     def prefix = task.ext.prefix ?: "${meta.id}"
     def args = task.ext.args ?: ''
     def tumor = meta.id
-    def gc_profile = gc_profile ? "-gc_profile ${gc_profile}" : ""
-    def tumor_only_diploid_bed = tumor_only_diploid_bed ? "-tumor_only_diploid_bed ${tumor_only_diploid_bed}" : ""
+    def gc_profile_val = gc_profile ? "-gc_profile ${gc_profile}" : ""
+    def tumor_only_diploid_bed_val = tumor_only_diploid_bed ? "-tumor_only_diploid_bed ${tumor_only_diploid_bed}" : ""
 
     def VERSION = '1.13' // WARN: Version information not provided by tool on CLI. Please update this string when bumping container versions.
     
@@ -38,8 +38,8 @@ process HMFTOOLS_COBALT_TUMORONLY {
         -tumor_bam ${bam} \\
         -output_dir ./ \\
         -threads ${task.cpus} \\
-        ${gc_profile} \\
-        ${tumor_only_diploid_bed}
+        ${gc_profile_val} \\
+        ${tumor_only_diploid_bed_val}
     
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":

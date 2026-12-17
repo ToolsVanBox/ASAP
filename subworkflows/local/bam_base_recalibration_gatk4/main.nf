@@ -1,79 +1,81 @@
 //
-// BAM GERMLINE SHORT VARIANT DISCOVERY WITH GATK4
+// BAM BASE RECALIBRATION (BQSR) WITH GATK4
+//
+// BaseRecalibrator runs per interval shard (scatter); the per-shard tables are gathered into ONE
+// table per sample (GatherBQSRReports). Each shard is handed on WITH that table: ApplyBQSR runs in the same task
+// as HaplotypeCaller (GATK4_APPLYBQSR_HAPLOTYPECALLER, in the calling subworkflow; since 2026-12-14). The optional
+// merged genome-wide BQSR BAM (params.publish_bqsr_bam) is made there too.
 
 // Include nf-core modules
-include { GATK4_BASERECALIBRATOR } from '../../../modules/nf-core/gatk4/baserecalibrator/main'                                                                      
-include { GATK4_APPLYBQSR } from '../../../modules/nf-core/gatk4/applybqsr/main'                                                                                                     
-
-// Include local subworkflows
-include { BAM_MERGE } from '../../../subworkflows/local/bam_merge/main.nf'
+include { GATK4_BASERECALIBRATOR } from '../../../modules/nf-core/gatk4/baserecalibrator/main'
+include { GATK4_GATHERBQSRREPORTS } from '../../../modules/nf-core/gatk4/gatherbqsrreports/main'
 
 workflow BAM_BASE_RECALIBRATION_GATK4 {
   take:
     ch_bam_interval   // channel: [ val(meta), path(bam), path(bai), path(interval) ]
+    ch_shard_count   // channel (value): number of interval shards; lets a sample's tables be gathered when ITS shards are done
     ch_fasta   // channel: [ val(meta), path(fasta) ]
     ch_fai   // channel: [ val(meta), path(fai) ]
     ch_dict   // channel: [ val(meta), path(dict) ]
 
   main:
-    ch_versions = Channel.empty()
-    ch_bqsr_bam = Channel.empty()
-    ch_bqsr_bai = Channel.empty()
+    ch_versions = channel.empty()
 
     fasta = ch_fasta.map{ meta, fasta -> [ fasta ] }
     fai = ch_fai.map{ meta, fai -> [ fai ] }
     dict = ch_dict.map{ meta, dict -> [ dict ] }
 
-    known_sites = []
-    known_sites_tbi = []
-    
-    for ( known_site_file in params.genomes[params.genome].known_sites ) {
+    def known_sites = []
+    def known_sites_tbi = []
+
+    params.genomes[params.genome].known_sites_bqsr.each { known_site_file ->
       def known_site_tbi_file = known_site_file+".tbi"
-      def file_exists = file(known_site_file).exists()
-      def tbi_exists = file(known_site_tbi_file).exists()
-      if (! (file_exists | tbi_exists) ) {
-        println ">>> WARNING: Known sites file ${known_site_tbi_file} and/or ${known_site_tbi_file} does not exist and will not be included"
+      // a known-sites VCF without its index (or the reverse) used to be kept and fail later, or be
+      // dropped silently; recalibrating without the requested known sites is not acceptable either
+      if ( !file(known_site_file).exists() || !file(known_site_tbi_file).exists() ) {
+        error "BQSR known-sites file ${known_site_file} and/or its index ${known_site_tbi_file} does not exist (params.genomes.${params.genome}.known_sites_bqsr)"
       }
-      else {
-        known_sites.add( known_site_file )
-        known_sites_tbi.add( known_site_tbi_file )
-      }
+      known_sites.add( known_site_file )
+      known_sites_tbi.add( known_site_tbi_file )
     }
-      
+
+    // 1. per-shard tables
     GATK4_BASERECALIBRATOR( ch_bam_interval, fasta, fai, dict, known_sites, known_sites_tbi )
-    ch_versions = ch_versions.mix( GATK4_BASERECALIBRATOR.out.versions )  
+    ch_versions = ch_versions.mix( GATK4_BASERECALIBRATOR.out.versions )
 
-    bqsr_table = GATK4_BASERECALIBRATOR.out.table
-    ch_bam_interval_bqsrtable = ch_bam_interval.join( bqsr_table )
-      .map{ meta, bam, bai, interval, bqsrtable -> 
-        meta = meta + [ bqsr: "gatk" ]
-        meta.id = meta.id+".bqsr"
-        [ meta, bam, bai, bqsrtable, interval ]
-      }
-
-    GATK4_APPLYBQSR( ch_bam_interval_bqsrtable, fasta, fai, dict )
-    ch_versions = ch_versions.mix( GATK4_APPLYBQSR.out.versions )  
-
-    ch_bqsr_interval_bams = GATK4_APPLYBQSR.out.bam
-      .map{ meta, bam -> 
-        meta = meta - meta.subMap("interval")
-        meta.id = meta.id.replaceAll(/.\d+.bqsr$/,".bqsr")
-        [ meta, bam ]
+    // 2. one table per sample. Shard ids are "<sample...>.<shard number>".
+    // groupKey(sample, number of shards) releases a sample's tables as soon as ITS shards are done. A plain groupTuple() would hold
+    // every sample back until the last BaseRecalibrator task of the whole batch had finished.
+    ch_shard_tables = GATK4_BASERECALIBRATOR.out.table
+      .combine( ch_shard_count )
+      .map{ meta, table, n_shards ->
+        [ groupKey( meta.id.replaceAll(/\.\d+$/, ""), n_shards ), table ]
       }
       .groupTuple()
+      .map{ sample_key, tables ->
+        [ [ id: sample_key.getGroupTarget() ], tables ]
+      }
 
+    GATK4_GATHERBQSRREPORTS( ch_shard_tables )
+    ch_versions = ch_versions.mix( GATK4_GATHERBQSRREPORTS.out.versions )
 
-    BAM_MERGE( ch_bqsr_interval_bams, ch_fasta, ch_fai )
-    ch_versions = ch_versions.mix( BAM_MERGE.out.versions )  
+    ch_sample_table = GATK4_GATHERBQSRREPORTS.out.table
+      .map{ meta, table ->
+        [ meta.id, table ]
+      }
 
-    ch_bqsr_bam = ch_bqsr_bam.mix( BAM_MERGE.out.bam )
-    ch_bqsr_bai = ch_bqsr_bai.mix( BAM_MERGE.out.bai )
+    // 3. each shard with its sample's single table (applied by ApplyBQSR in the calling task)
+    ch_bam_bai_table_interval = ch_bam_interval
+      .map{ meta, bam, bai, interval ->
+        [ meta.id.replaceAll(/\.\d+$/, ""), meta, bam, bai, interval ]
+      }
+      .combine( ch_sample_table, by: 0 )
+      .map{ _sample_key, meta, bam, bai, interval, table ->
+        [ meta + [ bqsr: "gatk" ], bam, bai, table, interval ]
+      }
 
   emit:
-    bam = ch_bqsr_bam  // channel: [ meta, bam ]
-    bai = ch_bqsr_bai  // channel: [ meta, bai ]
+    bam_bai_table_interval = ch_bam_bai_table_interval  // channel: [ meta, bam, bai, table, interval ] (one per shard; the BAM is NOT recalibrated yet)
     versions = ch_versions // channel: [ versions.yml ]
 
 }
-
-

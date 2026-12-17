@@ -3,8 +3,8 @@ process HMFTOOLS_COBALT_GERMLINE {
     label 'process_medium'
 
     container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
-        'https://depot.galaxyproject.org/singularity/hmftools-cobalt:1.13--hdfd78af_1':
-        'biocontainers/hmftools-cobalt:1.13--hdfd78af_1' }"
+        'https://depot.galaxyproject.org/singularity/' + params.containers.hmftools_cobalt :
+        'biocontainers/' + params.containers.hmftools_cobalt }"
 
     input:
     tuple val(meta), path(bam), path(bai)
@@ -24,7 +24,7 @@ process HMFTOOLS_COBALT_GERMLINE {
     def prefix = task.ext.prefix ?: "${meta.id}"
     def args = task.ext.args ?: ''
     def reference = meta.id
-    def gc_profile = gc_profile ? "-gc_profile ${gc_profile}" : ""
+    def gc_profile_val = gc_profile ? "-gc_profile ${gc_profile}" : ""
 
     def VERSION = '1.13' // WARN: Version information not provided by tool on CLI. Please update this string when bumping container versions.
     
@@ -36,7 +36,7 @@ process HMFTOOLS_COBALT_GERMLINE {
         -reference_bam ${bam} \\
         -output_dir ./ \\
         -threads ${task.cpus} \\
-        ${gc_profile}
+        ${gc_profile_val}
     
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":

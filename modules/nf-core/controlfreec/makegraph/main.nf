@@ -4,8 +4,8 @@ process CONTROLFREEC_MAKEGRAPH {
 
     // conda "bioconda::control-freec=11.6"
     container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
-        'https://depot.galaxyproject.org/singularity/control-freec:11.6--h1b792b2_1':
-        'biocontainers/control-freec:11.6--h1b792b2_1' }"
+        'https://depot.galaxyproject.org/singularity/' + params.containers.control_freec :
+        'biocontainers/' + params.containers.control_freec }"
 
     input:
     tuple val(meta), path(ratio), path(baf), val(ploidy)
@@ -23,9 +23,9 @@ process CONTROLFREEC_MAKEGRAPH {
     script:
     def args = task.ext.args ?: ""
     def prefix = task.ext.prefix ?: "${meta.id}"
-    def baf = baf ?: ""
+    def baf_val = baf ?: ""
     """
-    cat \$(which makeGraph.R) | R --slave --args ${ploidy} ${args} ${ratio} ${baf}
+    cat \$(which makeGraph.R) | R --slave --args ${ploidy} ${args} ${ratio} ${baf_val}
 
     mv *_BAF.txt.png ${prefix}_BAF.png
     mv *_ratio.txt.log2.png ${prefix}_ratio.log2.png

@@ -27,10 +27,10 @@ workflow BAM_GERMLINE_STRUCTURAL_VARIANT_DISCOVERY_GRIDSS {
     def gridss_properties = file( params.genomes[params.genome].gridss_properties, checkIfExists: true )
     def repeatmaskerbed = file( params.genomes[params.genome].gridss_repeatmaskerbed, checkIfExists: true )
   
-    ch_bwa_index = Channel.value( file("${params.genomes[params.genome].bwa}/*") )
+    ch_bwa_index = Channel.value( files("${params.genomes[params.genome].bwa}/*") )
               .map{ bwa_index -> [ [ id:'index' ], bwa_index ] }
 
-    ch_viralreference_index = Channel.value( file("${params.genomes[params.genome].gridss_viralreference}/*") )
+    ch_viralreference_index = Channel.value( files("${params.genomes[params.genome].gridss_viralreference}/*") )
               .map{ viralreference_index -> [ [ id:'index' ], viralreference_index ] }
 
     ch_gridss_bam = ch_bam_bai.map{ meta, bam, bai -> [ [ id: meta.run_id ], bam ] }.groupTuple()

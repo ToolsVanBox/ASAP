@@ -3,8 +3,8 @@ process GRIDSS_ANNOTATEINSERTEDSEQUENCE {
     label 'process_medium'
 
     container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
-        'https://depot.galaxyproject.org/singularity/gridss:2.13.2--h270b39a_0':
-        'biocontainers/gridss:2.13.2--h270b39a_0' }"
+        'https://depot.galaxyproject.org/singularity/' + params.containers.gridss :
+        'biocontainers/' + params.containers.gridss }"
 
     input:
     tuple val(meta), path(gridss_driver_vcf)
@@ -22,7 +22,7 @@ process GRIDSS_ANNOTATEINSERTEDSEQUENCE {
     script:
     def prefix = task.ext.prefix ?: "${meta.id}"
     def args = task.ext.args ?: ''
-    def repeatmaskerbed = repeatmaskerbed ? "REPEAT_MASKER_BED=${repeatmaskerbed}" : ""
+    def repeatmaskerbed_val = repeatmaskerbed ? "REPEAT_MASKER_BED=${repeatmaskerbed}" : ""
     def VERSION = '2.13.2' // WARN: Version information not provided by tool on CLI. Please update this string when bumping container versions.
 
     """ 
@@ -34,7 +34,7 @@ process GRIDSS_ANNOTATEINSERTEDSEQUENCE {
 		INPUT=${gridss_driver_vcf} \\
 		OUTPUT=${prefix}.gridss.unfiltered.vcf.gz \\
         WORKER_THREADS=${task.cpus} \\
-        ${repeatmaskerbed}
+        ${repeatmaskerbed_val}
     
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":
