@@ -4,8 +4,6 @@
 
 ASAP is a Nextflow pipeline for whole-genome sequencing of single cells amplified by primary template-directed amplification (PTA), together with a bulk germline control. It is developed by Team van Boxtel at the Princess Máxima Center. It runs on a Slurm cluster (Singularity) and on Google Cloud (Google Batch, Docker). Reference genomes are human GRCh38 and mouse GRCm39.
 
-![ASAP in one picture](docs/asap_workflow_simple.png)
-
 ## How ASAP fits into an analysis
 
 One patient is analysed in four steps. ASAP runs two of them, in two modes:
@@ -138,7 +136,6 @@ PDFs in [`docs/diagrams/`](docs/diagrams/):
 
 | File | Shows |
 |---|---|
-| `ASAP_workflow_simple.pdf` | the whole idea in one picture |
 | `ASAP_workflow_overview_metro.pdf` | one patient: batches -> Discovery -> PTATO -> one Re-genotyping run -> tree building |
 | `ASAP_v1.1.0_metro_map.pdf` | Discovery (page 1) and Re-genotyping (page 2) as metro maps |
 | `ASAP_v1.1.0_metro_map_mouse.pdf` | Discovery for mouse (GRCm39) |
@@ -149,6 +146,8 @@ PDFs in [`docs/diagrams/`](docs/diagrams/):
 | `ASAP_v1.1.0_sharding_logic.pdf` | how the genome and the target list are cut into shards |
 | `ASAP_v1.1.0_VEP_chunking.pdf` | how VEP runs in parallel chunks |
 | `ASAP_v1.1.0_VQSR.pdf` | what VQSR does and which resources it uses |
+| `ASAP_v1.1.0_shard_flow.pdf` | resource use: how samples and shards flow through the tasks, how many tasks run in parallel, and the CPU cores they ask for and use (8 pages) |
+| `ASAP_v1.1.0_vcpu_hours.pdf` | resource use: vCPU-hours per step for one Discovery batch on Google Cloud, measured and with the current CPU settings |
 
 ## License
 
